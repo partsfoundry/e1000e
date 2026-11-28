@@ -115,7 +115,7 @@ const STEPS: u32 = 18;
 /// only when every other slot is the device's.**
 ///
 #[kani::proof]
-#[kani::unwind(19)]
+#[kani::unwind(66)]
 fn the_transmit_ring_never_writes_what_the_device_holds() {
     let device = TransmitDevice {
         second_words: core::array::from_fn(|_| Cell::new(0)),
