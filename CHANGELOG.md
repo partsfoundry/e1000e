@@ -9,6 +9,12 @@ sentence beside it.
   an `AdvertisedSpeeds`, which speeds the copper link offers its partner. `Every` is what both
   advertised before; `HundredMegabitsPerSecondOnly` and `TenMegabitsPerSecondOnly` let a bench
   bring the link up at a speed below gigabit with autonegotiation still on. Provisional names.
+- Receive can wait on an interrupt. `enable_receive_interrupts` writes the moderation values
+  (`INTERRUPT_THROTTLING_REGISTER_VALUE`, `RECEIVE_DELAY_TIMER_REGISTER_VALUE`,
+  `RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE`), whose doc comments give the latency and rate each
+  buys, and then unmasks `RECEIVE_INTERRUPT_CAUSES`; `acknowledge_interrupt` reads `ICR`.
+  `registers` names `RECEIVE_DELAY_TIMER_REGISTER` and `RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER`.
+  The simulator latches causes in `ICR` until a read clears them. Provisional names.
 - `platform_controller_hub::link::check_for_copper_link` ports FreeBSD's I219 link-up half
   (`e1000_check_for_copper_link_ich8lan`): the speed-dependent gap and physical layer device
   settings, the latency tolerance report, K1 and the K0s timer, so a link that comes up is set for

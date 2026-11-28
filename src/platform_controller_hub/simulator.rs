@@ -85,6 +85,10 @@ pub struct SimulatedHardware {
     pub kumeran_writes: Vec<(u32, u16)>,
     /// Paged offsets whose accesses end in `MDIC.E`.
     pub failing_offsets: Vec<u32>,
+    /// Causes latched in `ICR` since it was last read.
+    interrupt_causes: u32,
+    /// The causes `IMS` enables: set by an `IMS` write, cleared by an `IMC` write.
+    interrupt_mask: u32,
 }
 
 pub(crate) const PHYSICAL_LAYER_DEVICE_ID: u32 = 0x0154_00a0;
@@ -131,6 +135,8 @@ impl SimulatedHardware {
             kumeran: HashMap::new(),
             kumeran_writes: Vec::new(),
             failing_offsets: Vec::new(),
+            interrupt_causes: 0,
+            interrupt_mask: 0,
         };
         // FW_VALID when there is an ME; RSPCIPHY set, so firmware does not block PHY resets.
         s.mac.insert(
@@ -154,6 +160,18 @@ impl SimulatedHardware {
         // Bank 0 carries the valid signature (word 0x13, high byte 0b10xx_xxxx).
         s.non_volatile_memory[non_volatile_memory::SIGNATURE_WORD as usize] = 0x8000;
         s
+    }
+
+    /// Latch `causes` in `ICR`, as the device does when a frame or an event raises them. A cause
+    /// already latched stays latched.
+    pub fn raise_interrupt_causes(&mut self, causes: u32) {
+        self.interrupt_causes |= causes;
+    }
+
+    /// Would the device be signaling an interrupt now: is any enabled cause latched? With message
+    /// signaled interrupts this is what holds the next message back until `ICR` is read.
+    pub fn is_interrupt_asserted(&self) -> bool {
+        self.interrupt_causes & self.interrupt_mask != 0
     }
 
     fn get(&self, offset: u64) -> u32 {
@@ -386,7 +404,13 @@ impl Hardware for SimulatedHardware {
             return u32::from(self.flash_control) << 16 | u32::from(status);
         }
         self.reads.push(offset);
-        self.get(offset)
+        match offset {
+            o if o == mac::INTERRUPT_CAUSE_READ_REGISTER => {
+                core::mem::take(&mut self.interrupt_causes)
+            }
+            o if o == mac::INTERRUPT_SET_MASK_REGISTER => self.interrupt_mask,
+            _ => self.get(offset),
+        }
     }
     fn write(&mut self, offset: u64, value: u32) {
         self.writes.push((offset, value));
@@ -409,6 +433,8 @@ impl Hardware for SimulatedHardware {
             }
             o if o == registers::STRAP_REGISTER => self.strap_writes.push(value),
             o if o == registers::KUMERAN_CONTROL_AND_STATUS_REGISTER => self.kumeran_access(value),
+            o if o == mac::INTERRUPT_SET_MASK_REGISTER => self.interrupt_mask |= value,
+            o if o == mac::INTERRUPT_CLEAR_MASK_REGISTER => self.interrupt_mask &= !value,
             _ => {
                 self.mac.insert(offset, value);
             }

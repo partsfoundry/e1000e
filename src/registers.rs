@@ -82,6 +82,21 @@ pub const RECEIVE_DESCRIPTOR_HEAD_REGISTER: u64 = 0x0_2810;
 #[doc(alias = "E1000_RDT")]
 #[doc(alias = "RDT")]
 pub const RECEIVE_DESCRIPTOR_TAIL_REGISTER: u64 = 0x0_2818;
+/// **Receive Delay Timer** (OpenBSD's `E1000_RDTR`, `sys/dev/pci/if_em_hw.h`). How long, in
+/// 1.024-microsecond units, the receive timer cause waits for a quiet wire after a frame; 0 raises
+/// it at once. The same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`]. Provisional name.
+#[doc(alias = "receive delay timer")]
+#[doc(alias = "E1000_RDTR")]
+#[doc(alias = "RDTR")]
+pub const RECEIVE_DELAY_TIMER_REGISTER: u64 = 0x0_2820;
+/// **Receive Interrupt Absolute Delay Timer** (OpenBSD's `E1000_RADV`, `sys/dev/pci/if_em_hw.h`).
+/// The longest, in 1.024-microsecond units, that [`RECEIVE_DELAY_TIMER_REGISTER`] may hold the
+/// receive timer cause back after the first frame; it acts only while that timer is nonzero. The
+/// same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`]. Provisional name.
+#[doc(alias = "receive absolute delay timer")]
+#[doc(alias = "E1000_RADV")]
+#[doc(alias = "RADV")]
+pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER: u64 = 0x0_282c;
 /// **Transmit Descriptor Base Address Low** (OpenBSD's `E1000_TDBAL(0)`, `sys/dev/pci/if_em_hw.h`). The low 32 bits,
 /// queue 0.
 #[doc(alias = "transmit descriptor base address low")]
