@@ -1,6 +1,6 @@
 [package]
 name = "e1000e"
-version = "0.1.0-pre.4"
+version = "0.1.0-pre.5"
 edition = "2024"
 rust-version = "1.88"
 description = "Intel e1000e-family (82574L, I219) network controller logic: registers, descriptors and ring logic behind small traits, proven with Kani"
