@@ -19,6 +19,8 @@ src/descriptor.rs:49 # the five frame error bits are distinct single bits (asser
 src/descriptor.rs:55 # the three transmit command bits are distinct single bits (asserted beside them)
 src/descriptor.rs:68 # 1 >> 0 and 1 << 0 are both 1
 src/descriptor.rs:123 # a u16 length and the command byte at bit 24 share no bit (asserted beside it)
+src/interrupt.rs:18 # RXT0 and RXDMT0 are distinct single bits (asserted beside them)
+src/interrupt.rs:19 # RXDMT0 and RXO are distinct single bits (asserted beside them)
 src/platform_controller_hub/flush.rs:41 # the 512-byte length and the insert-FCS bit at bit 25 share no bit (asserted beside it)
 src/platform_controller_hub/flush.rs:70 # the masked register, the two thresholds and the granularity bit share no bit (asserted beside it)
 src/platform_controller_hub/link.rs:286 # the 8-microsecond beacon duration lands inside the field the word just masked out (asserted beside it)

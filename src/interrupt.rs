@@ -40,6 +40,7 @@ const _: () = assert!(
 ///   the last interrupt. A frame after a quiet wire interrupts at once.
 ///
 /// Provisional name.
+#[doc(alias = "InterruptThrottleRate")]
 pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
 
 /// **`RDTR`, 0: the receive timer cause rises as each frame is written back.** `ITR` alone bounds
@@ -47,6 +48,7 @@ pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
 /// `e1000e` (`RxIntDelay`, `param.c`) and FreeBSD's `em` (`EM_RDTR`, `if_em.h`) both default to 0
 /// and both warn that a nonzero value can hang the device. Adds no latency at 1000 or 100 Mbit/s.
 /// Provisional name.
+#[doc(alias = "RxIntDelay")]
 pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
 /// **`RADV`, 0: inert**, because the absolute timer only caps a delay that
@@ -59,8 +61,7 @@ pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 /// **Set the moderation registers, then unmask [`RECEIVE_INTERRUPT_CAUSES`].** Call it last in
 /// bring-up, once the rings and `RCTL` are programmed, so the first interrupt finds a ring to read.
 /// The mask write comes after the timers, so the first interrupt is already moderated by them.
-///
-/// Name: provisional.
+/// Provisional name.
 pub fn enable_receive_interrupts(hardware: &mut impl Hardware) {
     hardware.write(
         registers::INTERRUPT_THROTTLING_REGISTER,
@@ -84,9 +85,7 @@ pub fn enable_receive_interrupts(hardware: &mut impl Hardware) {
 /// signaled interrupts the device sends no further message while an enabled cause stays latched,
 /// so a driver reads this once per interrupt, before it unmasks the vector. The read clears the
 /// masked causes too, link status change among them, so whoever reads it is the one reader of
-/// every cause.
-///
-/// Name: provisional.
+/// every cause. Provisional name.
 pub fn acknowledge_interrupt(hardware: &mut impl Hardware) -> u32 {
     hardware.read(registers::INTERRUPT_CAUSE_READ_REGISTER)
 }
