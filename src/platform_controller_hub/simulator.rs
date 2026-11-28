@@ -1013,7 +1013,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_1000BASE_T_CONTROL_REGISTER,
             0x0100,
         );
-        sequence::initialize_hardware(&mut s).unwrap();
+        sequence::initialize_hardware(&mut s, sequence::AdvertisedSpeeds::Every).unwrap();
         assert_eq!(
             s.physical_layer_device_registers[&physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER],
             0x0001 | 0x01e0
@@ -1037,6 +1037,48 @@ mod tests {
             0x0101_001f
         );
         assert!(is_software_flag_free(&s));
+    }
+
+    /// The advertisement and 1000BASE-T control words a bring-up advertising `advertised` leaves,
+    /// from a PHY that advertised every speed, both gigabit duplexes and pause before it.
+    fn advertisement_after(advertised: sequence::AdvertisedSpeeds) -> (u16, u16, u16) {
+        let mut s = SimulatedHardware::new(PhysicalLayerDeviceStartState::Healthy, true);
+        s.physical_layer_device_registers.insert(
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER,
+            0x0de1,
+        );
+        s.physical_layer_device_registers.insert(
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_1000BASE_T_CONTROL_REGISTER,
+            0x0300,
+        );
+        sequence::initialize_hardware(&mut s, advertised).unwrap();
+        assert!(is_software_flag_free(&s));
+        let r = |offset| s.physical_layer_device_registers[&offset];
+        (
+            r(physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER),
+            r(physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_1000BASE_T_CONTROL_REGISTER),
+            r(physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_CONTROL_REGISTER),
+        )
+    }
+
+    /// **100 Mbit/s alone**: both 100 Mbit/s bits (`0x0180`) and the selector, the 10 Mbit/s,
+    /// gigabit and pause bits cleared, and autonegotiation on and restarted (`0x1200`), never a
+    /// forced speed.
+    #[test]
+    fn advertising_100_megabits_alone_clears_10_and_both_gigabit_bits() {
+        assert_eq!(
+            advertisement_after(sequence::AdvertisedSpeeds::HundredMegabitsPerSecondOnly),
+            (0x0001 | 0x0180, 0x0000, 0x1200)
+        );
+    }
+
+    /// **10 Mbit/s alone**: both 10 Mbit/s bits (`0x0060`) and the selector, the rest as at 100.
+    #[test]
+    fn advertising_10_megabits_alone_clears_100_and_both_gigabit_bits() {
+        assert_eq!(
+            advertisement_after(sequence::AdvertisedSpeeds::TenMegabitsPerSecondOnly),
+            (0x0001 | 0x0060, 0x0000, 0x1200)
+        );
     }
 
     #[test]

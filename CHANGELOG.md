@@ -5,6 +5,10 @@ sentence beside it.
 
 ## Unreleased
 
+- Breaking: `platform_controller_hub::sequence::initialize_hardware` and `setup_copper_link` take
+  an `AdvertisedSpeeds`, which speeds the copper link offers its partner. `Every` is what both
+  advertised before; `HundredMegabitsPerSecondOnly` and `TenMegabitsPerSecondOnly` let a bench
+  bring the link up at a speed below gigabit with autonegotiation still on. Provisional names.
 - Receive can wait on an interrupt. `enable_receive_interrupts` writes the moderation values
   (`INTERRUPT_THROTTLING_REGISTER_VALUE`, `RECEIVE_DELAY_TIMER_REGISTER_VALUE`,
   `RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE`), whose doc comments give the latency and rate each

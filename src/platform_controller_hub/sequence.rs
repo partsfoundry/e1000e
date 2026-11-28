@@ -335,6 +335,60 @@ const NWAY_AR_PAUSE: u16 = 0x0400;
 const NWAY_AR_ASYMMETRIC_PAUSE_DIRECTION: u16 = 0x0800;
 const CR_1000_MEGABITS_HALF_DUPLEX_CAPABILITY: u16 = 0x0100;
 const CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY: u16 = 0x0200;
+/// Both duplex bits of the 1000BASE-T control register, which [`setup_copper_link`] clears before
+/// it sets the advertised one.
+const CR_1000_MEGABITS_CAPABILITIES: u16 =
+    CR_1000_MEGABITS_HALF_DUPLEX_CAPABILITY | CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY;
+/// The four 10 and 100 Mbit/s bits of the advertisement register, FreeBSD's
+/// `NWAY_AR_10T_HD_CAPS` to `NWAY_AR_100TX_FD_CAPS`, which `e1000_phy_setup_autoneg` clears before
+/// it sets the advertised ones.
+const NWAY_AR_SPEED_CAPABILITIES: u16 = NWAY_AR_10_MEGABITS_HALF_DUPLEX_CAPABILITY
+    | NWAY_AR_10_MEGABITS_FULL_DUPLEX_CAPABILITY
+    | NWAY_AR_100_MEGABITS_HALF_DUPLEX_CAPABILITY
+    | NWAY_AR_100_MEGABITS_FULL_DUPLEX_CAPABILITY;
+
+/// **Which speeds [`setup_copper_link`] advertises to the link partner**, FreeBSD's
+/// `phy.autoneg_advertised`. Autonegotiation stays on at every choice, so the partner settles on
+/// the one speed offered and both ends agree on duplex. Forcing a speed with autonegotiation off
+/// is not offered: a partner that still negotiates then falls back to half duplex.
+///
+/// A single speed is offered at both duplexes, as FreeBSD's `ADVERTISE_10_HALF | ADVERTISE_10_FULL`
+/// would be, and the partner picks full duplex when it can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum AdvertisedSpeeds {
+    /// 10 and 100 Mbit/s at either duplex and 1000 Mbit/s full duplex, FreeBSD's
+    /// `E1000_ALL_SPEED_DUPLEX` less 1000 half duplex, which the I219 does not support.
+    #[default]
+    Every,
+    /// 100 Mbit/s alone, at either duplex.
+    HundredMegabitsPerSecondOnly,
+    /// 10 Mbit/s alone, at either duplex.
+    TenMegabitsPerSecondOnly,
+}
+
+impl AdvertisedSpeeds {
+    /// The advertisement register's speed bits, and the 1000BASE-T control register's
+    /// gigabit bits.
+    const fn capabilities(self) -> (u16, u16) {
+        match self {
+            AdvertisedSpeeds::Every => (
+                NWAY_AR_SPEED_CAPABILITIES,
+                CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY,
+            ),
+            AdvertisedSpeeds::HundredMegabitsPerSecondOnly => (
+                NWAY_AR_100_MEGABITS_HALF_DUPLEX_CAPABILITY
+                    | NWAY_AR_100_MEGABITS_FULL_DUPLEX_CAPABILITY,
+                0,
+            ),
+            AdvertisedSpeeds::TenMegabitsPerSecondOnly => (
+                NWAY_AR_10_MEGABITS_HALF_DUPLEX_CAPABILITY
+                    | NWAY_AR_10_MEGABITS_FULL_DUPLEX_CAPABILITY,
+                0,
+            ),
+        }
+    }
+}
 
 fn set(hardware: &mut impl Hardware, offset: u64, bits: u32) {
     let v = hardware.read(offset);
@@ -1072,8 +1126,8 @@ const _: () = assert!(
 
 /// **`e1000_init_hw_ich8lan`**, the parts that are not already the kernel half's (it programs the
 /// receive address and clears the multicast table itself): `e1000_initialize_hw_bits_ich8lan`, the
-/// link setup, the transmit write-back policy and relaxed-ordering disable. Statistics are not
-/// cleared; nothing reads them.
+/// link setup (advertising `advertised`; a driver passes [`AdvertisedSpeeds::Every`]), the transmit
+/// write-back policy and relaxed-ordering disable. Statistics are not cleared; nothing reads them.
 ///
 /// # Errors
 ///
@@ -1103,14 +1157,17 @@ const _: () = assert!(
 ///     sequence::global_reset(hardware, 1000)?;
 ///     // Here: mask interrupts, tell firmware a driver has the device, read the station address
 ///     // and clear the multicast table.
-///     sequence::initialize_hardware(hardware)?;
+///     sequence::initialize_hardware(hardware, sequence::AdvertisedSpeeds::Every)?;
 ///     // Here: program the rings and enable receive and transmit.
 ///     sequence::transmit_errata(hardware);
 ///     // Then `DataPlane::start`, and `e1000e::is_link_up` says when the link is up.
 ///     Ok(identifier)
 /// }
 /// ```
-pub fn initialize_hardware(hardware: &mut impl Hardware) -> Result<(), Error> {
+pub fn initialize_hardware(
+    hardware: &mut impl Hardware,
+    advertised: AdvertisedSpeeds,
+) -> Result<(), Error> {
     // `e1000_initialize_hw_bits_ich8lan`. Bit 22 of CTRL_EXT, TXDCTL and the TARC bits are
     // unnamed in FreeBSD too; they are Intel's.
     set(
@@ -1159,7 +1216,7 @@ pub fn initialize_hardware(hardware: &mut impl Hardware) -> Result<(), Error> {
 
     // `e1000_setup_link_ich8lan`: the copper link, unless firmware blocks the PHY.
     if !physical_layer_device::is_reset_blocked(hardware) {
-        setup_copper_link(hardware)?;
+        setup_copper_link(hardware, advertised)?;
     }
 
     for q in [
@@ -1181,11 +1238,11 @@ pub fn initialize_hardware(hardware: &mut impl Hardware) -> Result<(), Error> {
     Ok(())
 }
 
-// Every OR in setup_copper_link that joins two constants joins two that share no bit, and
-// AUTO_MDI_MDIX lands inside the MDIX field its word just masked out, so each such OR-to-XOR swap
-// composes identical words; the compiler checks that here, so the
-// function's OR-to-XOR swaps are equivalent mutants. The joins on a register's own value (SLU into
-// CTRL, the capability bits into the words just read) are killed by
+// Every OR in setup_copper_link and AdvertisedSpeeds::capabilities that joins two constants joins
+// two that share no bit, and AUTO_MDI_MDIX, like each choice's capability bits, lands inside the
+// field its word just masked out, so each such OR-to-XOR swap composes identical words; the
+// compiler checks that here, so those OR-to-XOR swaps are equivalent mutants. The joins on a
+// register's own unmasked value (SLU into CTRL, the 82577 configuration bits) are killed by
 // initialize_hardware_writes_freebsds_values_over_bits_already_set and stay mutated.
 #[allow(clippy::eq_op, clippy::assertions_on_constants)] // the lint folds the constant comparison; it is the argument
 const _: () = assert!(
@@ -1209,11 +1266,31 @@ const _: () = assert!(
             & NWAY_AR_100_MEGABITS_FULL_DUPLEX_CAPABILITY
             == 0
         && MII_CR_AUTO_NEG_EN & MII_CR_RESTART_AUTO_NEG == 0
+        && CR_1000_MEGABITS_HALF_DUPLEX_CAPABILITY & CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY == 0
+        && (NWAY_AR_ASYMMETRIC_PAUSE_DIRECTION | NWAY_AR_PAUSE) & NWAY_AR_SPEED_CAPABILITIES == 0
+        && AdvertisedSpeeds::Every.capabilities().0 & !NWAY_AR_SPEED_CAPABILITIES == 0
+        && AdvertisedSpeeds::Every.capabilities().1 & !CR_1000_MEGABITS_CAPABILITIES == 0
+        && AdvertisedSpeeds::HundredMegabitsPerSecondOnly
+            .capabilities()
+            .0
+            & !NWAY_AR_SPEED_CAPABILITIES
+            == 0
+        && AdvertisedSpeeds::HundredMegabitsPerSecondOnly
+            .capabilities()
+            .1
+            & !CR_1000_MEGABITS_CAPABILITIES
+            == 0
+        && AdvertisedSpeeds::TenMegabitsPerSecondOnly.capabilities().0
+            & !NWAY_AR_SPEED_CAPABILITIES
+            == 0
+        && AdvertisedSpeeds::TenMegabitsPerSecondOnly.capabilities().1
+            & !CR_1000_MEGABITS_CAPABILITIES
+            == 0
 );
 
 /// **`e1000_setup_copper_link_pch_lpt`**: set link up with speed and duplex unforced, configure the
 /// 82577-family PHY (`e1000_copper_link_setup_82577`: carrier sense on transmit, downshift, auto
-/// MDI/MDI-X), advertise every speed, and restart autonegotiation
+/// MDI/MDI-X), advertise the speeds `advertised` names and no others, and restart autonegotiation
 /// (`e1000_copper_link_autoneg`, `e1000_phy_setup_autoneg`).
 ///
 /// Two departures. The pause bits are advertised clear, because this driver programs no flow
@@ -1227,7 +1304,11 @@ const _: () = assert!(
 /// [`Error::PhysicalLayerDevice`] when the semaphore cannot be taken
 /// ([`SoftwareFlag::acquire`]) or a PHY access fails ([`physical_layer_device::update`]). The
 /// semaphore, once taken, is released either way.
-pub fn setup_copper_link(hardware: &mut impl Hardware) -> Result<(), Error> {
+pub fn setup_copper_link(
+    hardware: &mut impl Hardware,
+    advertised: AdvertisedSpeeds,
+) -> Result<(), Error> {
+    let (speeds, gigabit) = advertised.capabilities();
     let c = (hardware.read(mac::DEVICE_CONTROL_REGISTER) | crate::DEVICE_CONTROL_SET_LINK_UP)
         & !(CTRL_FRCSPD | CTRL_FRCDPX);
     hardware.write(mac::DEVICE_CONTROL_REGISTER, c);
@@ -1253,21 +1334,17 @@ pub fn setup_copper_link(hardware: &mut impl Hardware) -> Result<(), Error> {
             &f,
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER,
             |v| {
-                (v & !(NWAY_AR_ASYMMETRIC_PAUSE_DIRECTION | NWAY_AR_PAUSE))
-                    | NWAY_AR_10_MEGABITS_HALF_DUPLEX_CAPABILITY
-                    | NWAY_AR_10_MEGABITS_FULL_DUPLEX_CAPABILITY
-                    | NWAY_AR_100_MEGABITS_HALF_DUPLEX_CAPABILITY
-                    | NWAY_AR_100_MEGABITS_FULL_DUPLEX_CAPABILITY
+                (v & !(NWAY_AR_ASYMMETRIC_PAUSE_DIRECTION
+                    | NWAY_AR_PAUSE
+                    | NWAY_AR_SPEED_CAPABILITIES))
+                    | speeds
             },
         )?;
         physical_layer_device::update(
             hardware,
             &f,
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_1000BASE_T_CONTROL_REGISTER,
-            |v| {
-                (v & !CR_1000_MEGABITS_HALF_DUPLEX_CAPABILITY)
-                    | CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY
-            },
+            |v| (v & !CR_1000_MEGABITS_CAPABILITIES) | gigabit,
         )?;
         physical_layer_device::update(
             hardware,
@@ -1626,7 +1703,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER,
             0x0c01,
         );
-        initialize_hardware(&mut s).unwrap();
+        initialize_hardware(&mut s, AdvertisedSpeeds::Every).unwrap();
         assert_eq!(
             mac(&s, mac::EXTENDED_DEVICE_CONTROL_REGISTER),
             0x0052_0000,
@@ -1728,7 +1805,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_CONTROL_REGISTER,
             0x1200,
         );
-        initialize_hardware(&mut s).unwrap();
+        initialize_hardware(&mut s, AdvertisedSpeeds::Every).unwrap();
         assert_eq!(
             mac(&s, registers::TRANSMIT_ARBITRATION_COUNT_1_REGISTER),
             0x4500_00ff,
