@@ -67,7 +67,7 @@ impl Tails for DeviceTails<'_> {
 /// wherever the first stopped.
 ///
 #[kani::proof]
-#[kani::unwind(18)]
+#[kani::unwind(66)]
 fn a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for() {
     let room: usize = kani::any();
     kani::assume(room <= 64);

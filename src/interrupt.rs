@@ -32,7 +32,7 @@ const _: () = assert!(
 /// second.** Linux's `e1000e` starts at 20,000 a second (`InterruptThrottleRate`, `param.c`).
 ///
 /// - At 1000 Mbit/s a full-size frame takes 12.3 µs on the wire (1,538 bytes with preamble and
-///   gap), so one interrupt covers about 4 frames and leaves 12 of the 16 receive descriptors
+///   gap), so one interrupt covers about 4 frames and leaves 60 of the 64 receive descriptors
 ///   free. FreeBSD's 8,000 a second (`EM_INTS_DEFAULT`, `if_em.h`) would cover about 10.
 /// - At 100 Mbit/s a full-size frame takes 123 µs, longer than the interval, so the throttle holds
 ///   no full-size frame back and each gets its own interrupt, about 8,100 a second.

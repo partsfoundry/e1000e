@@ -142,8 +142,9 @@ then was 46cf612d (2026-08-30). The author copied the notice of `if_em.c` and `i
   frames.
 - That `ICR` latches each cause until read, and that the device holds its next message until
   then, is QEMU's 82574L as measured and the simulator as modeled. It is not yet read from an I219.
-- Each ring has 16 descriptors (`RECEIVE_ENTRIES`, `TRANSMIT_ENTRIES`), fixed by constants that
-  shape the region's layout and the proofs. A later version may change that.
+- The receive ring has 64 descriptors (`RECEIVE_ENTRIES`) and the transmit ring 16
+  (`TRANSMIT_ENTRIES`), fixed by constants that shape the region's layout and the proofs. A later
+  version may change that.
 - The largest frame is 1518 bytes (`MAXIMUM_FRAME_BYTES`): 1500 bytes of payload, the Ethernet
   header and one virtual local area network (VLAN) tag. A frame with two tags is dropped on receive
   and refused on transmit.
