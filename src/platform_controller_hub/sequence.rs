@@ -1126,11 +1126,8 @@ const _: () = assert!(
 
 /// **`e1000_init_hw_ich8lan`**, the parts that are not already the kernel half's (it programs the
 /// receive address and clears the multicast table itself): `e1000_initialize_hw_bits_ich8lan`, the
-/// link setup, the transmit write-back policy and relaxed-ordering disable. Statistics are not
-/// cleared; nothing reads them.
-///
-/// The link setup advertises `advertised`. A driver passes [`AdvertisedSpeeds::Every`]; a single
-/// speed is for a bench that needs the link at that speed.
+/// link setup (advertising `advertised`; a driver passes [`AdvertisedSpeeds::Every`]), the transmit
+/// write-back policy and relaxed-ordering disable. Statistics are not cleared; nothing reads them.
 ///
 /// # Errors
 ///
