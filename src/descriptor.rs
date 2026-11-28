@@ -15,9 +15,9 @@ pub const TAIL_IN_PAGE: u64 = registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER - RECE
 
 pub(crate) const PAGE_BYTES: u64 = 4096;
 
-/// Receive descriptors. Sixteen 16-byte descriptors are 256 bytes, which satisfies `RDLEN`'s
-/// multiple-of-128 rule and fits one page with room to grow.
-pub const RECEIVE_ENTRIES: u16 = 16;
+/// Receive descriptors. Sixty-four 16-byte descriptors are 1,024 bytes, which satisfies `RDLEN`'s
+/// multiple-of-128 rule and fits the one page the layout gives the ring.
+pub const RECEIVE_ENTRIES: u16 = 64;
 
 /// Transmit descriptors.
 pub const TRANSMIT_ENTRIES: u16 = 16;

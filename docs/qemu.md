@@ -12,7 +12,7 @@ reply through `DataPlane::receive`, and last measures what the receive tail writ
 
 - The target: `rustup target add x86_64-unknown-none`.
 - `qemu-system-x86_64` with the user-mode network. QEMU reads the PVH (para-virtualized hardware)
-  entry note from version 4.0 on; the output below is from QEMU 10.2.
+  entry note from version 4.0 on; the output below is from QEMU 11.1.
 - Optionally `tcpdump`, to read the capture.
 
 ## Running it
@@ -56,20 +56,20 @@ step 4: driver load set
 step 5: link up
 step 6: station address 52:54:00:12:34:56
 step 7: multicast table cleared
-step 8: receive ring at 0x11a000, 256 bytes
+step 8: receive ring at 0x106000, 1024 bytes
 step 9: legacy receive descriptors
-step 10: transmit ring at 0x11b000, 256 bytes
+step 10: transmit ring at 0x107000, 256 bytes
 step 11: receive and transmit enabled
-step 12: DataPlane::start posted 15 receive buffers
+step 12: DataPlane::start posted 63 receive buffers
 sent: ARP request who-has 10.0.2.2 tell 10.0.2.15, 42 bytes
 transmit descriptor 0: descriptor done
 received: 64 bytes, ether type 0806
 received: ARP reply 10.0.2.2 is-at 52:55:0a:00:02:02
 counters: 1 good frames transmitted, 1 good frames received
-measurement: 32 bursts of 15 frames each way, median ticks per burst
-measurement: one tail write per frame: 125550 ticks, 8370 per frame, 480 tail writes
-measurement: one tail write per burst: 17730 ticks, 1182 per frame, 32 tail writes
-measurement: one receive tail store: 6881 ticks
+measurement: 32 bursts of 63 frames each way, median ticks per burst
+measurement: one tail write per frame: 73000 ticks, 1158 per frame, 2016 tail writes
+measurement: one tail write per burst: 11000 ticks, 174 per frame, 32 tail writes
+measurement: one receive tail store: 987 ticks
 PASS
 capture: <repository>/tests/qemu-smoke/target/e1000e-qemu-smoke.pcap
 ```
@@ -96,15 +96,16 @@ from `52:55:0a:00:02:02`.
 
 `DataPlane::receive` passes one receive tail value per descriptor it hands back, and `Tails`
 allows an implementation to keep the newest value back and store it once. The program's last step,
-`tests/qemu-smoke/src/receive_tail_cost.rs`, measures what that changes. Each round sends 15 ARP
-requests, waits until the gateway's 15 replies fill the receive ring, and times draining the ring
-with the time-stamp counter. Rounds alternate between a `Tails` that stores every value and one
-that stores only the last, after the burst. A final step times 1000 stores of the value `RDT`
-already holds.
+`tests/qemu-smoke/src/receive_tail_cost.rs`, measures what that changes. Each round sends one ARP
+request per receive buffer the data plane posts (`RECEIVE_ENTRIES - 1`, 63), waits until the
+gateway's replies fill the receive ring, and times draining the ring with the time-stamp counter.
+Rounds alternate between a `Tails` that stores every value and one that stores only the last,
+after the burst. A final step times 1000 stores of the value `RDT` already holds.
 
 Six runs with the Kernel Virtual Machine (KVM) and seven with QEMU's Tiny Code Generator
-(TCG) instead, with QEMU 10.2.1 on a 2.1 gigahertz Intel Xeon Platinum 8160 host, printed medians
-in these ranges, in time-stamp counter ticks at 2.1 gigahertz:
+(TCG) instead, with QEMU 10.2.1 on a 2.1 gigahertz Intel Xeon Platinum 8160 host and a
+16-descriptor receive ring (bursts of 15), printed medians in these ranges, in time-stamp counter
+ticks at 2.1 gigahertz:
 
 | | with KVM (`-accel kvm -cpu host`) | with TCG |
 |---|---|---|

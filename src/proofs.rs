@@ -90,7 +90,7 @@ impl Tails for AnyTails {
 /// moment it is handed back.
 ///
 #[kani::proof]
-#[kani::unwind(18)]
+#[kani::unwind(66)]
 fn one_receive_examines_at_most_one_lap_of_the_ring() {
     let mut region = AnyWordRegion {
         status_reads: core::cell::Cell::new(0),

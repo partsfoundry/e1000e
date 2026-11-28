@@ -332,7 +332,7 @@ fn transmit_refuses_empty_and_oversized_frames() {
 
 #[test]
 fn the_layout_fits_its_pages_and_the_rings_fit_theirs() {
-    assert_eq!(layout::DIRECT_MEMORY_ACCESS_REGION_PAGES, 18);
+    assert_eq!(layout::DIRECT_MEMORY_ACCESS_REGION_PAGES, 42);
     assert!(
         RECEIVE_ENTRIES as u64 * 16 <= PAGE_BYTES && TRANSMIT_ENTRIES as u64 * 16 <= PAGE_BYTES
     );
