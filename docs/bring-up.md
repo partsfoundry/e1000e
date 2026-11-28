@@ -54,7 +54,8 @@ port departs from it.
    base and of its length if the device asks for a flush.
 3. `sequence::global_reset`, which also writes the packet buffer allocation.
 4. Steps 2, 4, 6 and 7 of the 82574L list.
-5. `sequence::initialize_hardware`, which also sets up the copper link.
+5. `sequence::initialize_hardware` with `sequence::AdvertisedSpeeds::Every`, which also sets up
+   the copper link.
 6. Steps 8 to 11 of the 82574L list, then `sequence::transmit_errata` once transmit is on.
 7. `DataPlane::start`.
 8. `link::check_for_copper_link` with a `link::LinkWatch` built from the platform's latency limits

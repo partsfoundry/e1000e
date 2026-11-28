@@ -5,6 +5,10 @@ sentence beside it.
 
 ## Unreleased
 
+- Breaking: `platform_controller_hub::sequence::initialize_hardware` and `setup_copper_link` take
+  an `AdvertisedSpeeds`, which speeds the copper link offers its partner. `Every` is what both
+  advertised before; `HundredMegabitsPerSecondOnly` and `TenMegabitsPerSecondOnly` let a bench
+  bring the link up at a speed below gigabit with autonegotiation still on. Provisional names.
 - `platform_controller_hub::link::check_for_copper_link` ports FreeBSD's I219 link-up half
   (`e1000_check_for_copper_link_ich8lan`): the speed-dependent gap and physical layer device
   settings, the latency tolerance report, K1 and the K0s timer, so a link that comes up is set for
