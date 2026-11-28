@@ -3,7 +3,7 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.5
 
 - Breaking: `platform_controller_hub::sequence::initialize_hardware` and `setup_copper_link` take
   an `AdvertisedSpeeds`, which speeds the copper link offers its partner. `Every` is what both
