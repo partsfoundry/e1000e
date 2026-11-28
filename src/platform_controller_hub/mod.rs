@@ -91,11 +91,13 @@
 //!   `DEVICE_STATUS_LINK_UP` set, and frames passed on receive and on transmit with no CRC errors
 //!   and none missed. Any other part is proven only against `simulator`, which is this crate's
 //!   reading of FreeBSD and not the device.
-//! - **The link-up half is proven only against `simulator`** ([`link::check_for_copper_link`]).
-//!   The simulator answers each Extended Management Interface and Kumeran access at once and never
-//!   fails one mid-sequence, and it latches PHY status low only when a test asks. It cannot say what
-//!   the platform does with a latency tolerance report, or whether K1 or the K0s timer changes
-//!   receive latency on silicon.
+//! - **The link-up half has run on one I219 at one speed** ([`link::check_for_copper_link`]): the
+//!   same `8086:15e3`, at `e203164` on 2026-11-28. It reported a latency tolerance of zero before
+//!   link and `0x08b9` at link up, raised the pointer gap from 8, and returned `Up` at 1000 Mbit/s
+//!   full duplex with no failure noted; frames then passed with no CRC errors and none missed. The
+//!   10 and 100 Mbit/s settings and other parts are proven only against `simulator`, which answers
+//!   each Extended Management Interface and Kumeran access at once and never fails one
+//!   mid-sequence. No run has measured whether K1 or the K0s timer changes receive latency.
 //! - **The link-up half leaves out flow control and turns Energy Efficient Ethernet off only**; its
 //!   module documentation lists each departure from FreeBSD.
 //! - **Flow control is not configured, so it is not advertised** ([`sequence::setup_copper_link`]).
