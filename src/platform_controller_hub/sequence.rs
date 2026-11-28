@@ -354,8 +354,6 @@ const NWAY_AR_SPEED_CAPABILITIES: u16 = NWAY_AR_10_MEGABITS_HALF_DUPLEX_CAPABILI
 ///
 /// A single speed is offered at both duplexes, as FreeBSD's `ADVERTISE_10_HALF | ADVERTISE_10_FULL`
 /// would be, and the partner picks full duplex when it can.
-///
-/// Name: provisional.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum AdvertisedSpeeds {
