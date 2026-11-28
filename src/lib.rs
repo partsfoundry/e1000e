@@ -17,8 +17,10 @@
 //!   BUGS records.
 //! - **Legacy descriptors on the I219 are an assumption**, believed from the 8254x lineage and not
 //!   read anywhere.
-//! - **One receive and one transmit queue, polled.** No interrupt, no checksum offload, no
-//!   segmentation offload, no jumbo frames. Each is a later decision rather than an omission.
+//! - **One receive and one transmit queue, and only receive waits on an interrupt**
+//!   ([`enable_receive_interrupts`]). Transmit completion and link status change stay polled. No
+//!   checksum offload, no segmentation offload, no jumbo frames. Each is a later decision rather
+//!   than an omission.
 
 #[cfg(test)]
 extern crate std;
@@ -43,6 +45,7 @@ mod tests;
 mod control_registers;
 mod data_plane;
 mod descriptor;
+mod interrupt;
 mod supported_devices;
 
 pub use control_registers::{
@@ -63,6 +66,11 @@ pub use descriptor::{
     RECEIVE_QUEUE_PAGE, RECEIVE_STATUS_DESCRIPTOR_DONE, RECEIVE_STATUS_END_OF_PACKET,
     ReceiveVerdict, TAIL_IN_PAGE, TRANSMIT_COMMAND, TRANSMIT_ENTRIES, TRANSMIT_QUEUE_PAGE,
     TRANSMIT_STATUS_DESCRIPTOR_DONE, receive_verdict, transmit_descriptor_command_word,
+};
+pub use interrupt::{
+    INTERRUPT_THROTTLING_REGISTER_VALUE, RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE,
+    RECEIVE_DELAY_TIMER_REGISTER_VALUE, RECEIVE_INTERRUPT_CAUSES, acknowledge_interrupt,
+    enable_receive_interrupts,
 };
 /// The register access the I219 sequences and the 82574L's PHY identifier read both take.
 pub use platform_controller_hub::Hardware;

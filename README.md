@@ -115,6 +115,10 @@ QEMU's `hw/net/e1000e_core.c` and `hw/net/e1000x_common.c` say what the emulated
 them. QEMU uses legacy descriptors unless software sets `RFCTL.EXTEN`, and it receives only with
 `RCTL.EN`, link up and bus mastering.
 
+The receive interrupt moderation values (`INTERRUPT_THROTTLING_REGISTER_VALUE` and the two
+receive delay timers) cite the defaults of FreeBSD's `if_em.h` and Linux's `e1000e/param.c` as facts; the
+crate copies the code of neither.
+
 The author did not read Intel's own I219 datasheet. Where the I219 likely differs from the 82574L,
 the item says so.
 
@@ -132,10 +136,12 @@ then was 46cf612d (2026-08-30). The author copied the notice of `if_em.c` and `i
 
 ## BUGS
 
-- One receive and one transmit queue, polled. No interrupts, checksum offload, segmentation offload
-  or jumbo frames. `registers` carries the interrupt cause, throttling, mask-set and mask-clear
-  registers, and the crate names the common cause bits, but no code here enables or handles an
-  interrupt.
+- One receive and one transmit queue. Only receive can wait on an interrupt
+  (`enable_receive_interrupts`, `acknowledge_interrupt`); transmit completion and link status
+  change stay polled, their causes masked. No checksum offload, segmentation offload or jumbo
+  frames.
+- That `ICR` latches each cause until read, and that the device holds its next message until
+  then, is QEMU's 82574L as measured and the simulator as modeled. It is not yet read from an I219.
 - Each ring has 16 descriptors (`RECEIVE_ENTRIES`, `TRANSMIT_ENTRIES`), fixed by constants that
   shape the region's layout and the proofs. A later version may change that.
 - The largest frame is 1518 bytes (`MAXIMUM_FRAME_BYTES`): 1500 bytes of payload, the Ethernet

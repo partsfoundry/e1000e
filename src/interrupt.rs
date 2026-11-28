@@ -1,0 +1,168 @@
+//! **Receive interrupts**: the causes a driver enables, how often the device may raise them, and
+//! the read that acknowledges them. `ICR`, `ITR` and `IMS` sit on BAR0's page 0; the two receive
+//! delay timers share [`crate::RECEIVE_QUEUE_PAGE`].
+
+use crate::control_registers::{
+    INTERRUPT_CAUSE_RECEIVE_DESCRIPTOR_MINIMUM_THRESHOLD, INTERRUPT_CAUSE_RECEIVE_OVERRUN,
+    INTERRUPT_CAUSE_RECEIVE_TIMER,
+};
+use crate::platform_controller_hub::Hardware;
+use crate::registers;
+
+/// **The causes a driver enables in `IMS` to wait on receive**: a frame written back (`RXT0`), the
+/// free descriptors fallen to the threshold (`RXDMT0`), and a frame dropped for want of one
+/// (`RXO`). The last two wake a stack that has fallen behind, so it refills before it drops more.
+/// Link status change stays masked: acting on it takes `CTRL` and the PHY, which a stack half does
+/// not hold. Provisional name.
+pub const RECEIVE_INTERRUPT_CAUSES: u32 = INTERRUPT_CAUSE_RECEIVE_TIMER
+    | INTERRUPT_CAUSE_RECEIVE_DESCRIPTOR_MINIMUM_THRESHOLD
+    | INTERRUPT_CAUSE_RECEIVE_OVERRUN;
+
+// The three share no bit, so | and ^ compose the mask identically; the compiler checks that here,
+// so the constant's OR-to-XOR swaps are equivalent mutants.
+#[allow(clippy::eq_op, clippy::assertions_on_constants)] // the lint folds the constant comparison; it is the argument
+const _: () = assert!(
+    INTERRUPT_CAUSE_RECEIVE_TIMER
+        ^ INTERRUPT_CAUSE_RECEIVE_DESCRIPTOR_MINIMUM_THRESHOLD
+        ^ INTERRUPT_CAUSE_RECEIVE_OVERRUN
+        == RECEIVE_INTERRUPT_CAUSES
+);
+
+/// **`ITR`, 195 units of 256 ns: at least 49.9 µs between interrupts, so at most 20,032 a
+/// second.** Linux's `e1000e` starts at 20,000 a second (`InterruptThrottleRate`, `param.c`).
+///
+/// - At 1000 Mbit/s a full-size frame takes 12.3 µs on the wire (1,538 bytes with preamble and
+///   gap), so one interrupt covers about 4 frames and leaves 12 of the 16 receive descriptors
+///   free. FreeBSD's 8,000 a second (`EM_INTS_DEFAULT`, `if_em.h`) would cover about 10.
+/// - At 100 Mbit/s a full-size frame takes 123 µs, longer than the interval, so the throttle holds
+///   no full-size frame back and each gets its own interrupt, about 8,100 a second.
+/// - The latency it adds is at most 49.9 µs, and only to a frame that arrives within 49.9 µs of
+///   the last interrupt. A frame after a quiet wire interrupts at once.
+///
+/// Provisional name.
+pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
+
+/// **`RDTR`, 0: the receive timer cause rises as each frame is written back.** `ITR` alone bounds
+/// the interrupt rate, so the packet timer would only add its own delay, up to 67 ms. Linux's
+/// `e1000e` (`RxIntDelay`, `param.c`) and FreeBSD's `em` (`EM_RDTR`, `if_em.h`) both default to 0
+/// and both warn that a nonzero value can hang the device. Adds no latency at 1000 or 100 Mbit/s.
+/// Provisional name.
+pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
+
+/// **`RADV`, 0: inert**, because the absolute timer only caps a delay that
+/// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (FreeBSD's `EM_RADV`: "Useful only
+/// if `EM_RDTR` is non-zero", `if_em.h`).
+/// Writing 0 rather than Linux's inert 8 says so on the register. Adds no latency or interrupts at
+/// 1000 or 100 Mbit/s. Provisional name.
+pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
+
+/// **Set the moderation registers, then unmask [`RECEIVE_INTERRUPT_CAUSES`].** Call it last in
+/// bring-up, once the rings and `RCTL` are programmed, so the first interrupt finds a ring to read.
+/// The mask write comes after the timers, so the first interrupt is already moderated by them.
+///
+/// Name: provisional.
+pub fn enable_receive_interrupts(hardware: &mut impl Hardware) {
+    hardware.write(
+        registers::INTERRUPT_THROTTLING_REGISTER,
+        INTERRUPT_THROTTLING_REGISTER_VALUE,
+    );
+    hardware.write(
+        registers::RECEIVE_DELAY_TIMER_REGISTER,
+        RECEIVE_DELAY_TIMER_REGISTER_VALUE,
+    );
+    hardware.write(
+        registers::RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER,
+        RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE,
+    );
+    hardware.write(
+        registers::INTERRUPT_SET_MASK_REGISTER,
+        RECEIVE_INTERRUPT_CAUSES,
+    );
+}
+
+/// **Read `ICR`, which clears every latched cause, and return what it held.** With message
+/// signaled interrupts the device sends no further message while an enabled cause stays latched,
+/// so a driver reads this once per interrupt, before it unmasks the vector. The read clears the
+/// masked causes too, link status change among them, so whoever reads it is the one reader of
+/// every cause.
+///
+/// Name: provisional.
+pub fn acknowledge_interrupt(hardware: &mut impl Hardware) -> u32 {
+    hardware.read(registers::INTERRUPT_CAUSE_READ_REGISTER)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::INTERRUPT_CAUSE_LINK_STATUS_CHANGE;
+    use crate::platform_controller_hub::simulator::{
+        PhysicalLayerDeviceStartState, SimulatedHardware,
+    };
+
+    fn enabled() -> SimulatedHardware {
+        let mut s = SimulatedHardware::new(PhysicalLayerDeviceStartState::Healthy, true);
+        enable_receive_interrupts(&mut s);
+        s
+    }
+
+    #[test]
+    fn the_driver_acknowledges_every_cause_it_enables() {
+        // RXT0, RXDMT0 and RXO. Without this an empty mask would pass the loop below having
+        // checked nothing.
+        assert_eq!(RECEIVE_INTERRUPT_CAUSES, 0xd0);
+        for bit in 0..32 {
+            let cause = 1u32 << bit;
+            if cause & RECEIVE_INTERRUPT_CAUSES == 0 {
+                continue;
+            }
+            let mut s = enabled();
+            s.raise_interrupt_causes(cause);
+            assert!(s.is_interrupt_asserted(), "{cause:#x} is enabled");
+            assert_eq!(acknowledge_interrupt(&mut s), cause);
+            assert!(!s.is_interrupt_asserted(), "{cause:#x} still latched");
+        }
+    }
+
+    #[test]
+    fn an_unacknowledged_cause_stays_latched_and_a_masked_one_asserts_nothing() {
+        let mut s = enabled();
+        s.raise_interrupt_causes(INTERRUPT_CAUSE_LINK_STATUS_CHANGE);
+        assert!(!s.is_interrupt_asserted());
+        s.raise_interrupt_causes(INTERRUPT_CAUSE_RECEIVE_TIMER);
+        s.raise_interrupt_causes(INTERRUPT_CAUSE_RECEIVE_TIMER);
+        assert!(s.is_interrupt_asserted());
+        // The one read takes the masked link change with it, which is what makes the reader of
+        // ICR the reader of every cause.
+        assert_eq!(
+            acknowledge_interrupt(&mut s),
+            INTERRUPT_CAUSE_RECEIVE_TIMER | INTERRUPT_CAUSE_LINK_STATUS_CHANGE
+        );
+        assert_eq!(acknowledge_interrupt(&mut s), 0);
+    }
+
+    #[test]
+    fn the_moderation_registers_are_written_before_the_mask() {
+        let s = enabled();
+        assert_eq!(
+            s.writes,
+            [
+                (
+                    registers::INTERRUPT_THROTTLING_REGISTER,
+                    INTERRUPT_THROTTLING_REGISTER_VALUE
+                ),
+                (
+                    registers::RECEIVE_DELAY_TIMER_REGISTER,
+                    RECEIVE_DELAY_TIMER_REGISTER_VALUE
+                ),
+                (
+                    registers::RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER,
+                    RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE
+                ),
+                (
+                    registers::INTERRUPT_SET_MASK_REGISTER,
+                    RECEIVE_INTERRUPT_CAUSES
+                ),
+            ]
+        );
+    }
+}

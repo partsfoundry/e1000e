@@ -116,7 +116,7 @@ pub mod non_volatile_memory;
 pub mod physical_layer_device;
 pub mod sequence;
 #[cfg(test)]
-mod simulator;
+pub(crate) mod simulator;
 
 /// MAC registers the I219 adds. Offsets from FreeBSD's `e1000_regs.h` and `e1000_ich8lan.h`.
 pub mod registers;

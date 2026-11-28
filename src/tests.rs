@@ -736,6 +736,15 @@ fn the_interrupt_registers_and_cause_bits_sit_where_the_sources_put_them() {
     assert_eq!(registers::INTERRUPT_THROTTLING_REGISTER, 0xc4);
     assert_eq!(registers::INTERRUPT_SET_MASK_REGISTER, 0xd0);
     assert_eq!(registers::INTERRUPT_CLEAR_MASK_REGISTER, 0xd8);
+    assert_eq!(registers::RECEIVE_DELAY_TIMER_REGISTER, 0x2820);
+    assert_eq!(registers::RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER, 0x282c);
+    // The stack half holds the receive queue page, so it can reach both delay timers.
+    for r in [
+        registers::RECEIVE_DELAY_TIMER_REGISTER,
+        registers::RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER,
+    ] {
+        assert_eq!(r & !0xfff, RECEIVE_QUEUE_PAGE);
+    }
     assert_eq!(INTERRUPT_CAUSE_TRANSMIT_DESCRIPTOR_WRITTEN_BACK, 0x01);
     assert_eq!(INTERRUPT_CAUSE_TRANSMIT_QUEUE_EMPTY, 0x02);
     assert_eq!(INTERRUPT_CAUSE_LINK_STATUS_CHANGE, 0x04);
