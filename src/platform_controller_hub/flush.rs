@@ -21,6 +21,8 @@ pub const DESCRIPTOR_RING_FLUSH_REQUIRED: u16 = 1 << 8;
 pub const FUTURE_EXTENDED_NON_VOLATILE_MEMORY_11_DISABLE_MULR_FIX: u32 = 1 << 13;
 /// The length in bytes of this crate's transmit ring, as `TDLEN` holds it: 16 bytes a descriptor.
 const TRANSMIT_RING_LENGTH_BYTES: u32 = crate::TRANSMIT_ENTRIES as u32 * 16;
+/// The length in bytes of this crate's receive ring, as `RDLEN` holds it: 16 bytes a descriptor.
+const RECEIVE_RING_LENGTH_BYTES: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
 /// The dummy transmit's length: FreeBSD sends 512 bytes of the ring itself.
 pub(crate) const TRANSMIT_DUMMY_LENGTH_BYTES: u16 = 512;
 
@@ -99,6 +101,15 @@ pub enum EmptiedRings {
     },
     /// The transmit ring was flushed, and the device then stopped asking.
     TransmitFlushed,
+    /// The transmit ring was flushed and the device still asked, but its receive ring is not the
+    /// caller's: it is at `base`, not where the caller's ring is, or its length (`RDLEN`) is not
+    /// this crate's ring of [`crate::RECEIVE_ENTRIES`] descriptors. Receive was not switched on,
+    /// since the device would then read descriptors and write frames into memory the caller does
+    /// not own, so the reset that follows may hang the device. Provisional name.
+    ForeignReceiveRing {
+        /// The receive ring's base as `RDBAL` and `RDBAH` hold it.
+        base: u64,
+    },
     /// The transmit ring was flushed, the device still asked, and the receive ring was flushed.
     BothFlushed,
 }
@@ -108,13 +119,19 @@ pub enum EmptiedRings {
 /// `region` is the caller's DMA region, whose transmit ring (at
 /// [`crate::layout::TRANSMIT_RING_OFFSET_BYTES`] from its bus address) the device must be reading;
 /// the dummy descriptor goes into it, and its buffer is the ring itself. The one divergence is
-/// said at [`tail_after_dummy_transmit`], and one check is added: the flush runs only when the
-/// device's transmit ring is the region's, at its base and of its length.
+/// said at [`tail_after_dummy_transmit`], and two checks are added: the transmit flush runs only
+/// when the device's transmit ring is the region's, at its base and of its length, and the receive
+/// flush switches receive on only when the device's receive ring (at
+/// [`crate::layout::RECEIVE_RING_OFFSET_BYTES`] from the region's bus address) is the region's in
+/// the same way.
 ///
 /// The region is borrowed, not taken: the flush runs during bring-up, before a
 /// [`crate::DataPlane`] owns the region, and the region goes on to one. The dummy descriptor
 /// asks for no status report, so the device writes nothing back into the region; its only access
 /// is the 512-byte read the dummy transmit makes, which the flush waits 250 microseconds for.
+/// While the receive flush holds receive on for 150 microseconds, the device may read the
+/// region's receive descriptors and write a frame to the buffer one of them names; the check
+/// keeps that ring the region's, and the descriptors in it are the caller's.
 #[doc(alias = "em_flush_desc_rings")]
 #[doc(alias = "em_flush_tx_ring")]
 #[doc(alias = "em_flush_rx_ring")]
@@ -125,7 +142,9 @@ pub fn empty_descriptor_rings(
 ) -> EmptiedRings {
     use crate::control_registers::{RECEIVE_CONTROL_ENABLE, TRANSMIT_CONTROL_ENABLE};
     use crate::registers::{
-        RECEIVE_CONTROL_REGISTER, TRANSMIT_CONTROL_REGISTER,
+        RECEIVE_CONTROL_REGISTER, RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+        RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_CONTROL_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
         TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
@@ -173,6 +192,18 @@ pub fn empty_descriptor_rings(
     hardware.delay_microseconds(250);
     if rings.descriptor_ring_status() & DESCRIPTOR_RING_FLUSH_REQUIRED == 0 {
         return EmptiedRings::TransmitFlushed;
+    }
+    // Receive is switched on below, so the device must hold the region's receive ring, at its
+    // base and of its length, before anything of the receive half runs. The halves are joined as
+    // the transmit base is.
+    let base = u64::from(hardware.read(RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER))
+        + (u64::from(hardware.read(RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER)) << 32);
+    let receive_descriptor_length = hardware.read(RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER);
+    let receive_ring = region
+        .bus_address()
+        .wrapping_add(crate::layout::RECEIVE_RING_OFFSET_BYTES);
+    if base != receive_ring || receive_descriptor_length != RECEIVE_RING_LENGTH_BYTES {
+        return EmptiedRings::ForeignReceiveRing { base };
     }
     let receive_control = hardware.read(RECEIVE_CONTROL_REGISTER);
     hardware.write(

@@ -244,7 +244,16 @@ fn flush_steps(
     flush_steps_with_length(statuses, device_ring, 256, tail, ring)
 }
 
-/// [`flush_steps`] with the device's `TDLEN` given as `length` in bytes.
+/// The receive ring of a region whose transmit ring is at bus address `ring`.
+fn receive_ring_beside(ring: u64) -> u64 {
+    ring - crate::layout::TRANSMIT_RING_OFFSET_BYTES + crate::layout::RECEIVE_RING_OFFSET_BYTES
+}
+
+/// The length in bytes of this crate's receive ring, as `RDLEN` holds it.
+const RECEIVE_RING_LENGTH: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
+
+/// [`flush_steps`] with the device's `TDLEN` given as `length` in bytes. The device's receive ring
+/// is the caller's.
 fn flush_steps_with_length(
     statuses: &[u16],
     device_ring: u64,
@@ -252,8 +261,30 @@ fn flush_steps_with_length(
     tail: u32,
     ring: u64,
 ) -> (flush::EmptiedRings, std::vec::Vec<Step>) {
+    flush_steps_with_receive_ring(
+        statuses,
+        device_ring,
+        length,
+        tail,
+        ring,
+        (receive_ring_beside(ring), RECEIVE_RING_LENGTH),
+    )
+}
+
+/// [`flush_steps_with_length`] with the device's receive ring at `device_receive_ring.0` and its
+/// `RDLEN` at `device_receive_ring.1` bytes.
+fn flush_steps_with_receive_ring(
+    statuses: &[u16],
+    device_ring: u64,
+    length: u32,
+    tail: u32,
+    ring: u64,
+    device_receive_ring: (u64, u32),
+) -> (flush::EmptiedRings, std::vec::Vec<Step>) {
     use crate::registers::{
-        RECEIVE_CONTROL_REGISTER, TRANSMIT_CONTROL_REGISTER,
+        RECEIVE_CONTROL_REGISTER, RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+        RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_CONTROL_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
         TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
@@ -278,6 +309,18 @@ fn flush_steps_with_length(
         (TRANSMIT_CONTROL_REGISTER, 0x8 | 0x2),
         (TRANSMIT_DESCRIPTOR_TAIL_REGISTER, tail),
         (RECEIVE_CONTROL_REGISTER, RECEIVE_CONTROL),
+        (
+            RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+            device_receive_ring.0 as u32,
+        ),
+        (
+            RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+            (device_receive_ring.0 >> 32) as u32,
+        ),
+        (
+            RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+            device_receive_ring.1,
+        ),
         (registers::RECEIVE_DESCRIPTOR_CONTROL_REGISTER, 0x0001_0000),
     ]
     .into_iter()
@@ -362,11 +405,14 @@ fn the_flush_refuses_a_transmit_ring_of_another_length() {
 }
 
 /// The full flush in FreeBSD's order: transmit enabled, the dummy at the tail, the tail advanced,
-/// 250 µs, then the receive ring disabled, rethresholded, pulsed on for 150 µs and disabled.
+/// 250 µs, then the receive ring checked against the region, disabled, rethresholded, pulsed on for 150 µs and disabled.
 #[test]
 fn the_flush_runs_both_rings_in_freebsds_order() {
     use crate::registers::{
-        DEVICE_STATUS_REGISTER, RECEIVE_CONTROL_REGISTER, TRANSMIT_CONTROL_REGISTER,
+        DEVICE_STATUS_REGISTER, RECEIVE_CONTROL_REGISTER,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+        RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_CONTROL_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
         TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
@@ -393,6 +439,9 @@ fn the_flush_runs_both_rings_in_freebsds_order() {
             Step::Write(TRANSMIT_DESCRIPTOR_TAIL_REGISTER, 0),
             Step::Delay(250),
             Step::Status,
+            Step::Read(RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER),
+            Step::Read(RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER),
+            Step::Read(RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER),
             Step::Read(RECEIVE_CONTROL_REGISTER),
             Step::Write(RECEIVE_CONTROL_REGISTER, RECEIVE_CONTROL & !0x2),
             Step::Read(DEVICE_STATUS_REGISTER),
@@ -449,5 +498,86 @@ fn the_flush_stops_after_the_transmit_ring_when_the_request_clears() {
     assert!(steps.contains(&Step::Write(
         crate::registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
         1
+    )));
+}
+
+/// The writes a flush made after the tail write that hands the dummy to the device: everything of
+/// the receive half.
+fn writes_after_the_tail(steps: &[Step]) -> std::vec::Vec<Step> {
+    let tail = steps
+        .iter()
+        .position(|s| {
+            matches!(s, Step::Write(o, _) if *o == crate::registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER)
+        })
+        .expect("the transmit half ran");
+    steps[tail + 1..]
+        .iter()
+        .filter(|s| matches!(s, Step::Write(..) | Step::RegionWrite(..)))
+        .copied()
+        .collect()
+}
+
+/// A receive ring the caller does not own is never switched on: once the transmit flush is done,
+/// the flush writes nothing at all. Both halves of the base are set, so a join of them other than
+/// the sum is seen.
+#[test]
+fn the_flush_refuses_a_receive_ring_that_is_not_the_callers() {
+    let required = flush::DESCRIPTOR_RING_FLUSH_REQUIRED;
+    let (outcome, steps) = flush_steps_with_receive_ring(
+        &[required, required],
+        0x1000,
+        256,
+        3,
+        0x1000,
+        (0x2_0000_3000, RECEIVE_RING_LENGTH),
+    );
+    assert_eq!(
+        outcome,
+        flush::EmptiedRings::ForeignReceiveRing {
+            base: 0x2_0000_3000
+        }
+    );
+    assert!(
+        steps
+            .windows(3)
+            .any(|three| three == dummy_descriptor(3, 0x1000))
+    );
+    assert_eq!(writes_after_the_tail(&steps), []);
+}
+
+/// A receive ring at the caller's base but of another length is not the caller's either: the
+/// device would read descriptors past the end of the region's ring.
+#[test]
+fn the_flush_refuses_a_receive_ring_of_another_length() {
+    let required = flush::DESCRIPTOR_RING_FLUSH_REQUIRED;
+    let ring = 0x3_0000_5000;
+    let (outcome, steps) = flush_steps_with_receive_ring(
+        &[required, required],
+        ring,
+        256,
+        3,
+        ring,
+        (receive_ring_beside(ring), RECEIVE_RING_LENGTH * 2),
+    );
+    assert_eq!(
+        outcome,
+        flush::EmptiedRings::ForeignReceiveRing {
+            base: receive_ring_beside(ring)
+        }
+    );
+    assert_eq!(writes_after_the_tail(&steps), []);
+}
+
+/// A receive ring whose base has both halves set and agrees with the region is flushed: the check
+/// joins the halves into the region's address and compares the length, nothing else.
+#[test]
+fn the_flush_runs_the_receive_ring_when_both_halves_of_its_base_agree() {
+    let required = flush::DESCRIPTOR_RING_FLUSH_REQUIRED;
+    let ring = 0x3_0000_5000;
+    let (outcome, steps) = flush_steps(&[required, required], ring, 3, ring);
+    assert_eq!(outcome, flush::EmptiedRings::BothFlushed);
+    assert!(writes_after_the_tail(&steps).contains(&Step::Write(
+        crate::registers::RECEIVE_CONTROL_REGISTER,
+        RECEIVE_CONTROL | 0x2
     )));
 }
