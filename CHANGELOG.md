@@ -27,6 +27,11 @@ sentence beside it.
   owns. `flush::empty_descriptor_rings` borrows the region in place of a transmit ring address
   and writes the dummy descriptor through it, so `FlushSupport` loses `write_transmit_descriptor`
   and gains `barrier`. Provisional names.
+- The receive half of `flush::empty_descriptor_rings` checks the device's receive ring (`RDBAL`,
+  `RDBAH` and `RDLEN`) against the region's before it switches receive on, as the transmit half
+  checks the transmit ring. When they differ it writes nothing more and returns the new
+  `EmptiedRings::ForeignReceiveRing`, so the device never reads descriptors or writes a frame
+  outside the region during the flush. Provisional name.
 
 ## 0.1.0-pre.5
 

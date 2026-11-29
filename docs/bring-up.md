@@ -57,8 +57,8 @@ port departs from it.
 
 1. At attach: `sequence::initialize_physical_layer_device_workarounds`.
 2. Before any reset: `flush::empty_descriptor_rings`, given the region the caller programmed the
-   rings from, which needs the transmit ring already at its base and of its length if the device asks
-   for a flush. It borrows the region; the data plane takes it later.
+   rings from, which needs the transmit and receive rings already at their bases and of their
+   lengths if the device asks for a flush. It borrows the region; the data plane takes it later.
 3. `sequence::global_reset`, which also writes the packet buffer allocation.
 4. Steps 2, 4, 6 and 7 of the 82574L list.
 5. `sequence::initialize_hardware` with `sequence::AdvertisedSpeeds::Every`, which also sets up
