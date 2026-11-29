@@ -1,0 +1,21 @@
+--- src/platform_controller_hub/flush.rs
++++ replace % with + in empty_descriptor_rings
+@@ -153,17 +153,17 @@
+         return EmptiedRings::ForeignTransmitRing { base };
+     }
+     let transmit_control = hardware.read(TRANSMIT_CONTROL_REGISTER);
+     hardware.write(
+         TRANSMIT_CONTROL_REGISTER,
+         transmit_control | TRANSMIT_CONTROL_ENABLE,
+     );
+     let tail =
+-        hardware.read(TRANSMIT_DESCRIPTOR_TAIL_REGISTER) % u32::from(crate::TRANSMIT_ENTRIES);
++        hardware.read(TRANSMIT_DESCRIPTOR_TAIL_REGISTER) + /* ~ changed by cargo-mutants ~ */ u32::from(crate::TRANSMIT_ENTRIES);
+     let descriptor_offset = crate::layout::transmit_descriptor(tail as u16);
+     region.write_u64(descriptor_offset, transmit_ring);
+     region.write_u64(
+         descriptor_offset + 8,
+         dummy_transmit_descriptor_command_word(),
+     );
+     rings.barrier();
+     hardware.write(

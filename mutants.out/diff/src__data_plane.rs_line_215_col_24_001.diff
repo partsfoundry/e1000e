@@ -1,0 +1,21 @@
+--- src/data_plane.rs
++++ replace | with ^ in stop_direct_memory_access
+@@ -207,17 +207,17 @@
+     let transmit_control = device.read(registers::TRANSMIT_CONTROL_REGISTER);
+     device.write(
+         registers::TRANSMIT_CONTROL_REGISTER,
+         transmit_control & !control_registers::TRANSMIT_CONTROL_ENABLE,
+     );
+     let device_control = device.read(registers::DEVICE_CONTROL_REGISTER);
+     device.write(
+         registers::DEVICE_CONTROL_REGISTER,
+-        device_control | reset::CTRL_GIO_MASTER_DISABLE,
++        device_control ^ /* ~ changed by cargo-mutants ~ */ reset::CTRL_GIO_MASTER_DISABLE,
+     );
+     for _ in 0..reset::MASTER_WAIT_MICROSECONDS / 100 {
+         if device.read(registers::DEVICE_STATUS_REGISTER) & reset::STATUS_GIO_MASTER_ENABLE == 0 {
+             return true;
+         }
+         device.delay_microseconds(100);
+     }
+     false

@@ -410,6 +410,24 @@ fn the_flush_runs_both_rings_in_freebsds_order() {
     );
 }
 
+/// A tail that reads as all ones, as a device gone from the bus reads, is reduced to a slot of the
+/// ring before anything adds to it: the dummy lands in slot 15 and the tail wraps to 0.
+#[test]
+fn the_flush_reduces_an_all_ones_tail_to_a_slot_of_the_ring() {
+    let required = flush::DESCRIPTOR_RING_FLUSH_REQUIRED;
+    let (outcome, steps) = flush_steps(&[required, 0], 0x1000, u32::MAX, 0x1000);
+    assert_eq!(outcome, flush::EmptiedRings::TransmitFlushed);
+    assert!(
+        steps
+            .windows(3)
+            .any(|three| three == dummy_descriptor(15, 0x1000))
+    );
+    assert!(steps.contains(&Step::Write(
+        crate::registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
+        0
+    )));
+}
+
 /// When the transmit flush clears the request, the receive ring is left alone.
 #[test]
 fn the_flush_stops_after_the_transmit_ring_when_the_request_clears() {

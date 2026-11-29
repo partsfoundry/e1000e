@@ -1029,6 +1029,24 @@ fn stop_clears_both_enables_disables_bus_mastering_and_returns_the_region() {
     assert!(device.region_released && !device.released_while_mastering);
 }
 
+/// `stop` sets bus-master disable even when the device already has it set (a bring-up that never
+/// cleared it, say): it keeps the bit rather than toggling it off, so the device still stops.
+#[test]
+fn stop_keeps_bus_master_disable_that_is_already_set() {
+    let (simulator, data_plane) = started();
+    running(&simulator);
+    {
+        let mut device = simulator.borrow_mut();
+        device.device_control |= platform_controller_hub::reset::CTRL_GIO_MASTER_DISABLE;
+        device.master_busy_reads = Some(2);
+    }
+    assert!(data_plane.stop().is_ok(), "the device did not stop");
+    assert_eq!(
+        simulator.borrow().device_control,
+        DEVICE_CONTROL_SET_LINK_UP | platform_controller_hub::reset::CTRL_GIO_MASTER_DISABLE
+    );
+}
+
 /// A device whose requests never finish keeps its region: `stop` waits the whole 80 milliseconds,
 /// leaks the region and hands back only the registers.
 #[test]
