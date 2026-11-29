@@ -140,8 +140,8 @@ fn a_delay_is_in_milliseconds_and_a_flush_reads_status() {
 /// One step of the flush, as the recording fakes below saw it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
-    Read(u64),
-    Write(u64, u32),
+    Read(u32),
+    Write(u32, u32),
     Delay(u64),
     Status,
     Descriptor(u16, [u64; 2]),
@@ -151,7 +151,7 @@ type Log = core::cell::RefCell<std::vec::Vec<Step>>;
 
 /// Registers that answer the flush's reads with fixed values and log every access.
 struct Registers<'a> {
-    values: std::collections::HashMap<u64, u32>,
+    values: std::collections::HashMap<u32, u32>,
     log: &'a Log,
 }
 
@@ -162,14 +162,14 @@ struct Ring<'a> {
 }
 
 impl Hardware for Registers<'_> {
-    fn read(&mut self, offset: u64) -> u32 {
+    fn read(&mut self, offset: u32) -> u32 {
         self.log.borrow_mut().push(Step::Read(offset));
         self.values.get(&offset).copied().unwrap_or(0)
     }
-    fn write(&mut self, offset: u64, value: u32) {
+    fn write(&mut self, offset: u32, value: u32) {
         self.log.borrow_mut().push(Step::Write(offset, value));
     }
-    fn read_flash_status(&mut self, offset: u64) -> u16 {
+    fn read_flash_status(&mut self, offset: u32) -> u16 {
         self.read(offset) as u16
     }
     fn delay_microseconds(&mut self, microseconds: u64) {

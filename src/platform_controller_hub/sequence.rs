@@ -390,12 +390,12 @@ impl AdvertisedSpeeds {
     }
 }
 
-fn set(hardware: &mut impl Hardware, offset: u64, bits: u32) {
+fn set(hardware: &mut impl Hardware, offset: u32, bits: u32) {
     let v = hardware.read(offset);
     hardware.write(offset, v | bits);
 }
 
-fn clear(hardware: &mut impl Hardware, offset: u64, bits: u32) {
+fn clear(hardware: &mut impl Hardware, offset: u32, bits: u32) {
     let v = hardware.read(offset);
     hardware.write(offset, v & !bits);
 }
@@ -1392,23 +1392,23 @@ mod tests {
     /// never answers, which the simulated I219 (always answering) cannot show.
     #[derive(Default)]
     struct Inert {
-        registers: HashMap<u64, u32>,
-        reads: Vec<u64>,
-        writes: Vec<(u64, u32)>,
+        registers: HashMap<u32, u32>,
+        reads: Vec<u32>,
+        writes: Vec<(u32, u32)>,
         elapsed_microseconds: u64,
         notes: Vec<BringUpObservation>,
     }
 
     impl Hardware for Inert {
-        fn read(&mut self, offset: u64) -> u32 {
+        fn read(&mut self, offset: u32) -> u32 {
             self.reads.push(offset);
             *self.registers.get(&offset).unwrap_or(&0)
         }
-        fn write(&mut self, offset: u64, value: u32) {
+        fn write(&mut self, offset: u32, value: u32) {
             self.writes.push((offset, value));
             self.registers.insert(offset, value);
         }
-        fn read_flash_status(&mut self, offset: u64) -> u16 {
+        fn read_flash_status(&mut self, offset: u32) -> u16 {
             self.read(offset) as u16
         }
         fn delay_microseconds(&mut self, microseconds: u64) {
@@ -1423,7 +1423,7 @@ mod tests {
     }
 
     impl Inert {
-        fn written(&self, offset: u64) -> Vec<u32> {
+        fn written(&self, offset: u32) -> Vec<u32> {
             self.writes
                 .iter()
                 .filter(|w| w.0 == offset)
@@ -1432,7 +1432,7 @@ mod tests {
         }
     }
 
-    fn mac(simulator: &SimulatedHardware, offset: u64) -> u32 {
+    fn mac(simulator: &SimulatedHardware, offset: u32) -> u32 {
         *simulator.mac.get(&offset).unwrap_or(&0)
     }
 

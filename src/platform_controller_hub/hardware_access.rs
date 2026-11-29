@@ -13,16 +13,16 @@ use super::*;
 /// memory), never elided, merged, split or reordered against another access to BAR0.
 pub trait Hardware {
     /// Read the 32-bit register at `offset` in BAR0, as one volatile 32-bit load.
-    fn read(&mut self, offset: u64) -> u32;
+    fn read(&mut self, offset: u32) -> u32;
     /// Write `value` to the 32-bit register at `offset` in BAR0, as one volatile 32-bit store.
-    fn write(&mut self, offset: u64, value: u32);
+    fn write(&mut self, offset: u32, value: u32);
     /// Read the 16-bit flash status word (`HSFSTS`, the low half of the flash register at
     /// [`non_volatile_memory::HARDWARE_SEQUENCING_FLASH_STATUS_REGISTER`]) at `offset` in BAR0, as
     /// one volatile 16-bit load. It is the only 16-bit access the crate makes. FreeBSD reads the
     /// word this way with `E1000_READ_FLASH_REG16` (`sys/dev/e1000/e1000_osdep.h`); OpenBSD's
     /// `E1000_READ_ICH_FLASH_REG16` (`sys/dev/pci/if_em_osdep.h`) is the same read, though
     /// OpenBSD reads the whole 32-bit register on Sunrise Point and keeps the low half.
-    fn read_flash_status(&mut self, offset: u64) -> u16;
+    fn read_flash_status(&mut self, offset: u32) -> u16;
     /// Wait at least `microseconds` microseconds.
     fn delay_microseconds(&mut self, microseconds: u64);
     /// The function's PCI vendor id, read from configuration space. The read is the point: it is

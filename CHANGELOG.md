@@ -3,6 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
+## 0.1.0-pre.6
+
+- Breaking: register offsets are `u32`, as in designware_ethernet and designware_mobile_storage.
+  `Hardware::read`, `write` and `read_flash_status` take an `offset: u32`, and every register
+  offset constant (those in `registers`, `platform_controller_hub::registers`, the flash register
+  offsets, `RECEIVE_QUEUE_PAGE`, `TRANSMIT_QUEUE_PAGE`, `TAIL_IN_PAGE` and
+  `flush::PCI_CONFIGURATION_DESCRIPTOR_RING_STATUS_REGISTER`) is `u32`. The offsets of the direct
+  memory access region trait stay `u64`. The physical layer device registers were already `u32`.
+
 ## 0.1.0-pre.5
 
 - The receive ring has 64 descriptors (`RECEIVE_ENTRIES`), up from 16, so the ring holds a full

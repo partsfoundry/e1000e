@@ -29,7 +29,7 @@ pub enum PhysicalLayerDeviceStartState {
 
 /// A simulated device that implements the hub's [`Hardware`] trait for tests.
 pub struct SimulatedHardware {
-    pub mac: HashMap<u64, u32>,
+    pub mac: HashMap<u32, u32>,
     pub physical_layer_device_registers: HashMap<u32, u16>,
     /// Every PHY write that reached a register, as (paged offset, value), in order.
     pub physical_layer_device_writes: Vec<(u32, u16)>,
@@ -67,9 +67,9 @@ pub struct SimulatedHardware {
     pub flash_status_reads_at_go: Vec<u32>,
     /// Every BAR0 read by offset, in order, except of the flash status word, which a cycle that
     /// never ends polls ten million times.
-    pub reads: Vec<u64>,
+    pub reads: Vec<u32>,
     /// Every BAR0 write, in order.
-    pub writes: Vec<(u64, u32)>,
+    pub writes: Vec<(u32, u32)>,
     lanphypc_low: bool,
     /// The PHY's link, as `PHY_STATUS` bit 2 reports it once any latched loss has been read.
     pub link_up: bool,
@@ -174,7 +174,7 @@ impl SimulatedHardware {
         self.interrupt_causes & self.interrupt_mask != 0
     }
 
-    fn get(&self, offset: u64) -> u32 {
+    fn get(&self, offset: u32) -> u32 {
         *self.mac.get(&offset).unwrap_or(&0)
     }
 
@@ -372,12 +372,12 @@ impl SimulatedHardware {
     }
 }
 
-fn mac_mdic() -> u64 {
+fn mac_mdic() -> u32 {
     registers::MANAGEMENT_DATA_INTERFACE_CONTROL_REGISTER
 }
 
 impl Hardware for SimulatedHardware {
-    fn read(&mut self, offset: u64) -> u32 {
+    fn read(&mut self, offset: u32) -> u32 {
         if offset
             == non_volatile_memory::FLASH_REGISTERS_OFFSET_BYTES
                 + non_volatile_memory::HARDWARE_SEQUENCING_FLASH_STATUS_REGISTER
@@ -412,7 +412,7 @@ impl Hardware for SimulatedHardware {
             _ => self.get(offset),
         }
     }
-    fn write(&mut self, offset: u64, value: u32) {
+    fn write(&mut self, offset: u32, value: u32) {
         self.writes.push((offset, value));
         match offset {
             o if o == registers::MANAGEMENT_DATA_INTERFACE_CONTROL_REGISTER => self.mdic(value),
@@ -440,7 +440,7 @@ impl Hardware for SimulatedHardware {
             }
         }
     }
-    fn read_flash_status(&mut self, offset: u64) -> u16 {
+    fn read_flash_status(&mut self, offset: u32) -> u16 {
         self.read(offset) as u16
     }
     fn delay_microseconds(&mut self, microseconds: u64) {
@@ -555,11 +555,11 @@ mod tests {
         // A device that never raises READY: the poll gives up after FreeBSD's 96 ms.
         struct Mute(u64);
         impl Hardware for Mute {
-            fn read(&mut self, _: u64) -> u32 {
+            fn read(&mut self, _: u32) -> u32 {
                 0
             }
-            fn write(&mut self, _: u64, _: u32) {}
-            fn read_flash_status(&mut self, _: u64) -> u16 {
+            fn write(&mut self, _: u32, _: u32) {}
+            fn read_flash_status(&mut self, _: u32) -> u16 {
                 0
             }
             fn delay_microseconds(&mut self, microseconds: u64) {
@@ -590,13 +590,13 @@ mod tests {
     fn the_control_word_keeps_the_opcode_under_a_wide_device_number() {
         struct Recorder(Vec<u32>);
         impl Hardware for Recorder {
-            fn read(&mut self, _: u64) -> u32 {
+            fn read(&mut self, _: u32) -> u32 {
                 0
             }
-            fn write(&mut self, _: u64, value: u32) {
+            fn write(&mut self, _: u32, value: u32) {
                 self.0.push(value);
             }
-            fn read_flash_status(&mut self, _: u64) -> u16 {
+            fn read_flash_status(&mut self, _: u32) -> u16 {
                 0
             }
             fn delay_microseconds(&mut self, _: u64) {}

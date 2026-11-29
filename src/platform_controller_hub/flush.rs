@@ -3,7 +3,7 @@ use super::Hardware;
 /// PCI configuration offset of the descriptor ring status word (`PCICFG_DESC_RING_STATUS`,
 /// OpenBSD's `sys/dev/pci/if_em.h`, then FreeBSD's `sys/dev/e1000/if_em.h`).
 #[doc(alias = "PCICFG_DESC_RING_STATUS")]
-pub const PCI_CONFIGURATION_DESCRIPTOR_RING_STATUS_REGISTER: u64 = 0xe4;
+pub const PCI_CONFIGURATION_DESCRIPTOR_RING_STATUS_REGISTER: u32 = 0xe4;
 /// The bit in it that says the descriptor rings need a flush (`FLUSH_DESC_REQUIRED`, OpenBSD's
 /// `sys/dev/pci/if_em.h`, then FreeBSD's `sys/dev/e1000/if_em.h`).
 #[doc(alias = "FLUSH_DESC_REQUIRED")]
