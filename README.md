@@ -159,15 +159,19 @@ then was 46cf612d (2026-08-30). The author copied the notice of `if_em.c` and `i
 - The crate claims only the 82574L and the Sunrise Point I219 ids (`is_supported_device`). Later platform
   controller hub (PCH) generations need workarounds this crate does not carry.
 - The I219's link-up half (`platform_controller_hub::link::check_for_copper_link`) has run on
-  one I219 at one speed: the Sunrise Point `8086:15e3` (PHY id `0x015400a0`) on the machine xenon,
-  at commit `e203164` on 2026-11-28 (UTC). Four checks before link reported a latency tolerance of
-  zero. At link up the check raised the pointer gap from 8, reported `0x08b9` (about 189 us) with a
-  3 KiB high-water mark, and returned `Up` at 1000 Mbit/s full duplex. It noted no clock gate,
-  `HV_PM_CTRL` or Energy Efficient Ethernet failure, and frames then passed with no cyclic
-  redundancy check (CRC) errors and none missed. The maintainers keep the console log. Only the simulator
-  checks the 10 and 100 Mbit/s settings and other I219 parts, and no run has measured what K1 or
-  the K0s timer does to receive latency. It does not configure flow control and never turns Energy
-  Efficient Ethernet on.
+  one I219 at three speeds: the Sunrise Point `8086:15e3` (PHY id `0x015400a0`) on the machine
+  xenon. At 1000 Mbit/s, at commit `e203164` on 2026-11-28 (UTC), four checks before link reported
+  a latency tolerance of zero. At link up the check raised the pointer gap from 8, reported
+  `0x08b9` (about 189 us) with a 3 KiB high-water mark, and returned `Up` at 1000 Mbit/s full
+  duplex. It noted no clock gate, `HV_PM_CTRL` or Energy Efficient Ethernet failure, and frames
+  then passed with no cyclic redundancy check (CRC) errors and none missed. At 100 and 10 Mbit/s,
+  at commit `f3c619f` on 2026-11-28 (UTC), each boot advertised only the speed under test, at both
+  duplexes, with autonegotiation on. The check returned `Up` at that speed, full duplex, after
+  reporting `0x0c3a` with a 3 KiB high-water mark at 100 Mbit/s and `0x1003` with 23 KiB at
+  10 Mbit/s, and frames then passed with no CRC errors and none missed. The maintainers keep the
+  console logs. Only the simulator checks half duplex and other I219 parts, and no run has
+  measured what K1 or the K0s timer does to receive latency. It does not configure flow control
+  and never turns Energy Efficient Ethernet on.
 - One I219 has run the crate with a cable: a Sunrise Point I219 (`8086:15e3`) on the machine
   xenon, cabled to a gigabit switch, at commit `a583ffe` on 2026-11-28 (UTC). The three passes
   returned, and `Hardware::note` received `ManagementEngineUltraLowPowerExit`,

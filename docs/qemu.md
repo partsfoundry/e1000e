@@ -92,8 +92,10 @@ bounds every wait, so a stuck device fails rather than hangs.
 tcpdump -nr tests/qemu-smoke/target/e1000e-qemu-smoke.pcap -e
 ```
 
-A pass shows two frames, the broadcast request from `52:54:00:12:34:56` and the gateway's reply
-from `52:55:0a:00:02:02`.
+A pass shows 8066 frames: 4033 broadcast requests from `52:54:00:12:34:56` and the gateway's 4033
+replies from `52:55:0a:00:02:02`. The first pair is the exchange above. The other 4032 pairs are the
+64 bursts of 63 that [the receive tail write](#the-receive-tail-write) times, so the count is
+1 + 64 × (`RECEIVE_ENTRIES` - 1) of each.
 
 ## The receive tail write
 

@@ -18,8 +18,8 @@
 
 //! # BUGS
 //!
-//! - **The I219's bring-up is ported in [`platform_controller_hub`] but not its link-up half**, which [`platform_controller_hub`]'s own
-//!   BUGS records.
+//! - **The I219's bring-up and link-up half have run on one part only**, which
+//!   [`platform_controller_hub`]'s own BUGS records.
 //! - **Legacy descriptors on the I219 are an assumption**, believed from the 8254x lineage and not
 //!   read anywhere.
 //! - **One receive and one transmit queue, and only receive waits on an interrupt**
