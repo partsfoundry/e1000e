@@ -250,7 +250,7 @@ fn receive_ring_beside(ring: u64) -> u64 {
 }
 
 /// The length in bytes of this crate's receive ring, as `RDLEN` holds it.
-const RECEIVE_RING_LENGTH: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
+const RECEIVE_RING_LENGTH_BYTES: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
 
 /// [`flush_steps`] with the device's `TDLEN` given as `length` in bytes. The device's receive ring
 /// is the caller's.
@@ -267,7 +267,7 @@ fn flush_steps_with_length(
         length,
         tail,
         ring,
-        (receive_ring_beside(ring), RECEIVE_RING_LENGTH),
+        (receive_ring_beside(ring), RECEIVE_RING_LENGTH_BYTES),
     )
 }
 
@@ -529,7 +529,7 @@ fn the_flush_refuses_a_receive_ring_that_is_not_the_callers() {
         256,
         3,
         0x1000,
-        (0x2_0000_3000, RECEIVE_RING_LENGTH),
+        (0x2_0000_3000, RECEIVE_RING_LENGTH_BYTES),
     );
     assert_eq!(
         outcome,
@@ -557,7 +557,7 @@ fn the_flush_refuses_a_receive_ring_of_another_length() {
         256,
         3,
         ring,
-        (receive_ring_beside(ring), RECEIVE_RING_LENGTH * 2),
+        (receive_ring_beside(ring), RECEIVE_RING_LENGTH_BYTES * 2),
     );
     assert_eq!(
         outcome,
