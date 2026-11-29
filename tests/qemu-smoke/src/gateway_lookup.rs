@@ -2,7 +2,9 @@
 //! request for the gateway's hardware address, sent through [`DataPlane::transmit`], and the
 //! gateway's unicast reply, taken through [`DataPlane::receive`].
 
-use e1000e::{DataPlane, DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, Tails, layout};
+use e1000e::{DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, layout};
+
+use crate::SmokeDataPlane;
 
 /// The address QEMU's user-mode network gives the guest by default.
 const GUEST_IP_ADDRESS: [u8; 4] = [10, 0, 2, 15];
@@ -47,14 +49,9 @@ fn reply_sender(frame: &[u8], station: [u8; 6]) -> Option<[u8; 6]> {
 }
 
 /// Send the request, wait for its descriptor to be done, then receive until the reply arrives.
-pub fn exchange(
-    data_plane: &mut DataPlane,
-    region: &mut impl DirectMemoryAccessRegion,
-    tails: &mut impl Tails,
-    station: [u8; 6],
-) {
+pub fn exchange(data_plane: &mut SmokeDataPlane, station: [u8; 6]) {
     let frame = request(station);
-    if let Err(error) = data_plane.transmit(region, tails, &frame) {
+    if let Err(error) = data_plane.transmit(&frame) {
         crate::fail(match error {
             e1000e::TransmitError::Full => "transmit: ring full",
             _ => "transmit: bad length",
@@ -66,7 +63,9 @@ pub fn exchange(
     );
     let status_offset = layout::transmit_descriptor(0) + 8;
     let done = (0..RECEIVE_POLLS).any(|_| {
-        (region.read_u64(status_offset) >> 32) as u8 & e1000e::TRANSMIT_STATUS_DESCRIPTOR_DONE != 0
+        (data_plane.region().read_u64(status_offset) >> 32) as u8
+            & e1000e::TRANSMIT_STATUS_DESCRIPTOR_DONE
+            != 0
     });
     if !done {
         crate::fail("the device never marked the transmit descriptor done");
@@ -74,7 +73,7 @@ pub fn exchange(
     say!("transmit descriptor 0: descriptor done\n");
     let mut buffer = [0; MAXIMUM_FRAME_BYTES];
     for _ in 0..RECEIVE_POLLS {
-        let Some(length) = data_plane.receive(region, tails, &mut buffer) else {
+        let Some(length) = data_plane.receive(&mut buffer) else {
             core::hint::spin_loop();
             continue;
         };

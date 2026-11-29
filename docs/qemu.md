@@ -5,8 +5,10 @@
 direct memory access (DMA) region, performs the 82574L list in [bring-up.md](bring-up.md) step by
 step, and calls `DataPlane::start`. It then sends one Address Resolution Protocol (ARP) request to
 the gateway of QEMU's user-mode network through `DataPlane::transmit`, and takes the gateway's
-reply through `DataPlane::receive`, and last measures what the receive tail write costs (see
-[The receive tail write](#the-receive-tail-write)). It is not part of CI: a person runs it by hand.
+reply through `DataPlane::receive`, measures what the receive tail write costs (see
+[The receive tail write](#the-receive-tail-write)), and last calls `DataPlane::stop`, which
+switches receive and transmit off and waits for the device to stop mastering the bus before it
+returns the region. It is not part of CI: a person runs it by hand.
 
 ## What it needs
 
@@ -70,6 +72,7 @@ measurement: 32 bursts of 63 frames each way, median ticks per burst
 measurement: one tail write per frame: 73000 ticks, 1158 per frame, 2016 tail writes
 measurement: one tail write per burst: 11000 ticks, 174 per frame, 32 tail writes
 measurement: one receive tail store: 987 ticks
+stopped: receive and transmit off, bus mastering off, region returned
 PASS
 capture: <repository>/tests/qemu-smoke/target/e1000e-qemu-smoke.pcap
 ```
@@ -99,8 +102,9 @@ allows an implementation to keep the newest value back and store it once. The pr
 `tests/qemu-smoke/src/receive_tail_cost.rs`, measures what that changes. Each round sends one ARP
 request per receive buffer the data plane posts (`RECEIVE_ENTRIES - 1`, 63), waits until the
 gateway's replies fill the receive ring, and times draining the ring with the time-stamp counter.
-Rounds alternate between a `Tails` that stores every value and one that stores only the last,
-after the burst. A final step times 1000 stores of the value `RDT` already holds.
+Rounds alternate between storing every value and storing only the last, after the burst; the
+data plane owns the `Tails` implementation, and the program switches it between the two through
+`DataPlane::device_mut`. A final step times 1000 stores of the value `RDT` already holds.
 
 Six runs with the Kernel Virtual Machine (KVM) and seven with QEMU's Tiny Code Generator
 (TCG) instead, with QEMU 10.2.1 on a 2.1 gigahertz Intel Xeon Platinum 8160 host and a

@@ -50,7 +50,13 @@ impl TransmitDevice {
 
 struct Region<'a>(&'a TransmitDevice);
 
-impl DirectMemoryAccessRegion for Region<'_> {
+// SAFETY: no memory stands behind it and no device reads it; the harness models only the
+// descriptors' second words and checks every write.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region<'_> {
+    fn bus_address(&self) -> u64 {
+        0x1000_0000
+    }
     fn read_u64(&self, offset: u64) -> u64 {
         match TransmitDevice::transmit_slot(offset) {
             Some((index, true)) if offset % 16 == 8 => {
@@ -105,6 +111,23 @@ impl Tails for DeviceTails<'_> {
     fn barrier(&mut self) {}
 }
 
+/// The four registers stopping the device touches: every read is zero, so the device reports no
+/// request pending and the data plane's drop at the end of the harness returns at once.
+impl Hardware for DeviceTails<'_> {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+    fn write(&mut self, _offset: u32, _value: u32) {}
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        0
+    }
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+    fn pci_vendor_id(&mut self) -> u16 {
+        VENDOR_INTEL
+    }
+    fn note(&mut self, _note: platform_controller_hub::sequence::BringUpObservation) {}
+}
+
 /// How many transmits the harness tries: enough to wrap the ring and fill it.
 const STEPS: u32 = 18;
 
@@ -122,8 +145,8 @@ fn the_transmit_ring_never_writes_what_the_device_holds() {
         tail: Cell::new(0),
         completed: Cell::new(0),
     };
-    let mut data_plane = DataPlane::new(0x1000_0000);
-    data_plane.start(&mut Region(&device), &mut DeviceTails(&device));
+    let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
+    data_plane.start();
     let frame = [0u8; 64];
     let mut outstanding: u16 = 0;
     for _ in 0..STEPS {
@@ -133,11 +156,7 @@ fn the_transmit_ring_never_writes_what_the_device_holds() {
         outstanding -= completions;
         let length: usize = kani::any();
         kani::assume(length >= 1 && length <= frame.len());
-        match data_plane.transmit(
-            &mut Region(&device),
-            &mut DeviceTails(&device),
-            &frame[..length],
-        ) {
+        match data_plane.transmit(&frame[..length]) {
             Ok(()) => outstanding += 1,
             Err(TransmitError::Full) => assert!(device.held() == ENTRIES - 1),
             Err(TransmitError::BadLength) => panic!("a frame of 1 to 64 bytes was refused"),

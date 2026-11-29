@@ -18,6 +18,8 @@
 
 use core::cell::Cell;
 
+use e1000e::Hardware;
+use e1000e::platform_controller_hub::sequence::BringUpObservation;
 use e1000e::{
     BUFFER_BYTES, DataPlane, DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, TRANSMIT_ENTRIES,
     TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, TransmitError, layout,
@@ -26,7 +28,7 @@ use e1000e::{
 use libfuzzer_sys::fuzz_target;
 
 const ENTRIES: u16 = TRANSMIT_ENTRIES;
-const PHYSICAL_ADDRESS: u64 = 0x1000_0000;
+const BUS_ADDRESS: u64 = 0x1000_0000;
 
 /// The device's side of the transmit ring.
 struct Device {
@@ -70,7 +72,14 @@ impl Device {
 
 struct Region<'a>(&'a Device);
 
-impl DirectMemoryAccessRegion for Region<'_> {
+// SAFETY: no memory stands behind it and no device reads it; the target models the device's
+// side in `Device` and checks every access.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region<'_> {
+    fn bus_address(&self) -> u64 {
+        BUS_ADDRESS
+    }
+
     fn read_u64(&self, offset: u64) -> u64 {
         match Device::slot(offset) {
             Some((index, true)) if offset % 16 == 8 => {
@@ -142,6 +151,28 @@ impl Tails for DeviceTails<'_> {
     fn barrier(&mut self) {}
 }
 
+/// Stopping the device at the end: every register reads as zero, so the device has stopped
+/// mastering the bus at the first look.
+impl Hardware for DeviceTails<'_> {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+
+    fn write(&mut self, _offset: u32, _value: u32) {}
+
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        panic!("the data plane read the flash status");
+    }
+
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+
+    fn pci_vendor_id(&mut self) -> u16 {
+        panic!("the data plane read the vendor id");
+    }
+
+    fn note(&mut self, _note: BringUpObservation) {}
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&mode, mut rest)) = data.split_first() else {
         return;
@@ -155,8 +186,8 @@ fuzz_target!(|data: &[u8]| {
         started: Cell::new(false),
         writable: Cell::new(None),
     };
-    let mut data_plane = DataPlane::new(PHYSICAL_ADDRESS);
-    data_plane.start(&mut Region(&device), &mut DeviceTails(&device));
+    let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
+    data_plane.start();
     device.started.set(true);
 
     let mut next_slot: u16 = 0;
@@ -176,11 +207,7 @@ fuzz_target!(|data: &[u8]| {
                 frame[..length].fill(operation);
                 let before = device.held();
                 device.writable.set(Some(next_slot));
-                let outcome = data_plane.transmit(
-                    &mut Region(&device),
-                    &mut DeviceTails(&device),
-                    &frame[..length],
-                );
+                let outcome = data_plane.transmit(&frame[..length]);
                 device.writable.set(None);
                 if length == 0 || length > MAXIMUM_FRAME_BYTES {
                     assert_eq!(outcome, Err(TransmitError::BadLength));
@@ -226,7 +253,7 @@ fuzz_target!(|data: &[u8]| {
                     .set((device.completed.get() + count) % ENTRIES);
             }
             2 => {
-                let can = data_plane.can_transmit(&mut Region(&device));
+                let can = data_plane.can_transmit();
                 if !device.lying {
                     assert_eq!(can, device.held() != ENTRIES - 1);
                 }

@@ -41,10 +41,16 @@ assert_eq!(receive_verdict(word(60, 0), 1518), ReceiveVerdict::NotYet);
 assert_eq!(receive_verdict(word(0xffff, done), 1518), ReceiveVerdict::Drop);
 ```
 
-For the rings, implement `DirectMemoryAccessRegion` over the DMA memory and `Tails` over the queue
-registers, then drive a `DataPlane` with `start`, `receive` and `transmit`. Each trait's
-documentation states the contract an implementation keeps: every access volatile, and the barrier
-each architecture needs.
+For the rings, implement `DirectMemoryAccessRegion` over the DMA memory, and `Tails` and
+`Hardware` over the registers. Hand both to `DataPlane::new`, which owns them, then drive it with
+`start`, `receive` and `transmit`. `DirectMemoryAccessRegion` is an `unsafe trait`, and its
+implementation makes four promises. The bus address it reports is where the device sees the
+memory, the memory is valid for the region's length, nothing else reaches it, and it stays mapped
+while the value lives. That `unsafe impl` is the only `unsafe` a caller writes; every function in
+the crate is safe to call. `DataPlane::stop`, or dropping the data plane, switches receive and
+transmit off and waits for the device to stop mastering the bus before the region is released; a
+device that never stops keeps its region, which is then leaked. Each trait's documentation states
+the rest of the contract: every access volatile, and the barrier each architecture needs.
 [`examples/host_ring.rs`](examples/host_ring.rs) drives both rings against a fake device
 (`cargo run --example host_ring`), and [`docs/bring-up.md`](docs/bring-up.md) gives the register
 order a driver performs before `start`. [`docs/qemu.md`](docs/qemu.md) runs the same data plane

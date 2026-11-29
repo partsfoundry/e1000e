@@ -70,17 +70,17 @@ pub const fn receive_descriptor_control_register_value_for_flush(current: u32) -
     (current & 0xffff_c000) | 0x1f | 1 << 8 | 0x0100_0000
 }
 
-/// **What the flush needs beyond BAR0**: the configuration-space status word and the transmit
-/// ring's memory, which [`Hardware`] does not reach.
+/// **What the flush needs beyond BAR0 and the region**: the configuration-space status word, which
+/// [`Hardware`] does not reach, and the ordering between the region and the registers.
 pub trait FlushSupport {
     /// Read the 16-bit descriptor ring status word at
     /// [`PCI_CONFIGURATION_DESCRIPTOR_RING_STATUS_REGISTER`] in the function's configuration space,
     /// fresh each call: the device changes it, so a cached value is wrong.
     fn descriptor_ring_status(&mut self) -> u16;
-    /// Store `words` as transmit descriptor `index` of the ring the device reads, by volatile
-    /// stores, and order the stores before any later register write, since the next write hands
-    /// the descriptor to the device (the barrier [`crate::Tails::barrier`] describes).
-    fn write_transmit_descriptor(&mut self, index: u16, words: [u64; 2]);
+    /// Order every region access before this against every register access after it, as seen by
+    /// the device: the barrier [`crate::Tails::barrier`] describes. Called between writing the
+    /// dummy descriptor and the tail write that hands it to the device. Provisional name.
+    fn barrier(&mut self);
 }
 
 /// What [`empty_descriptor_rings`] did.
@@ -105,17 +105,23 @@ pub enum EmptiedRings {
 
 /// **Empty the descriptor rings before the reset, if the device says it must**: FreeBSD's
 /// `em_flush_desc_rings`, `em_flush_tx_ring` and `em_flush_rx_ring` (`if_em.c`), in their order.
-/// `transmit_ring` is the bus address of the caller's transmit ring, which is also the dummy
-/// descriptor's buffer. The one divergence is said at [`tail_after_dummy_transmit`], and one check is added: the
-/// flush runs only when the device's transmit ring is `transmit_ring`, at its base and of its
-/// length.
+/// `region` is the caller's DMA region, whose transmit ring (at
+/// [`crate::layout::TRANSMIT_RING_OFFSET_BYTES`] from its bus address) the device must be reading;
+/// the dummy descriptor goes into it, and its buffer is the ring itself. The one divergence is
+/// said at [`tail_after_dummy_transmit`], and one check is added: the flush runs only when the
+/// device's transmit ring is the region's, at its base and of its length.
+///
+/// The region is borrowed, not taken: the flush runs during bring-up, before a
+/// [`crate::DataPlane`] owns the region, and the region goes on to one. The dummy descriptor
+/// asks for no status report, so the device writes nothing back into the region; its only access
+/// is the 512-byte read the dummy transmit makes, which the flush waits 250 microseconds for.
 #[doc(alias = "em_flush_desc_rings")]
 #[doc(alias = "em_flush_tx_ring")]
 #[doc(alias = "em_flush_rx_ring")]
 pub fn empty_descriptor_rings(
     hardware: &mut impl Hardware,
     rings: &mut impl FlushSupport,
-    transmit_ring: u64,
+    region: &mut impl crate::DirectMemoryAccessRegion,
 ) -> EmptiedRings {
     use crate::control_registers::{RECEIVE_CONTROL_ENABLE, TRANSMIT_CONTROL_ENABLE};
     use crate::registers::{
@@ -140,6 +146,9 @@ pub fn empty_descriptor_rings(
         + (u64::from(hardware.read(TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER)) << 32);
     // The tail is reduced modulo this crate's ring below, which is the device's ring only when
     // the length agrees as well as the base.
+    let transmit_ring = region
+        .bus_address()
+        .wrapping_add(crate::layout::TRANSMIT_RING_OFFSET_BYTES);
     if base != transmit_ring || transmit_descriptor_length != TRANSMIT_RING_LENGTH_BYTES {
         return EmptiedRings::ForeignTransmitRing { base };
     }
@@ -150,10 +159,13 @@ pub fn empty_descriptor_rings(
     );
     let tail =
         hardware.read(TRANSMIT_DESCRIPTOR_TAIL_REGISTER) % u32::from(crate::TRANSMIT_ENTRIES);
-    rings.write_transmit_descriptor(
-        tail as u16,
-        [transmit_ring, dummy_transmit_descriptor_command_word()],
+    let descriptor_offset = crate::layout::transmit_descriptor(tail as u16);
+    region.write_u64(descriptor_offset, transmit_ring);
+    region.write_u64(
+        descriptor_offset + 8,
+        dummy_transmit_descriptor_command_word(),
     );
+    rings.barrier();
     hardware.write(
         TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
         tail_after_dummy_transmit(tail, crate::TRANSMIT_ENTRIES),

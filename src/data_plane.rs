@@ -3,9 +3,9 @@
 
 use super::*;
 
-/// The DMA region, as the data plane reads and writes it. Offsets are bytes from the region's
-/// base; an implementation bounds them (a mapped window, for example, that panics on an
-/// out-of-window offset rather than touching memory it was not given).
+/// The DMA region, as the data plane reads and writes it, and where the device sees it. Offsets
+/// are bytes from the region's base; an implementation bounds them (a mapped window, for example,
+/// that panics on an out-of-window offset rather than touching memory it was not given).
 ///
 /// The device writes this memory behind the compiler's back, and reads what the driver writes
 /// without the compiler seeing a reader. So every method is a volatile access
@@ -14,7 +14,36 @@ use super::*;
 /// borrow of the mapping, not a promise that the memory does not change. An implementation over a
 /// plain slice satisfies the signatures and is right only against a simulated device, as the
 /// host tests use one. Ordering against the device is [`Tails::barrier`]'s.
-pub trait DirectMemoryAccessRegion {
+///
+/// The value is the region: whoever holds it holds the memory. [`DataPlane`] takes it by value
+/// and gives it back only once the device has stopped, so the memory cannot be freed or reused
+/// while the device may still write it.
+///
+/// # Safety
+///
+/// The data plane hands the device addresses built from [`DirectMemoryAccessRegion::bus_address`],
+/// and the device reads and writes them with nothing in Rust checking. An implementation promises
+/// four things, for as long as the value lives:
+///
+/// 1. **The bus address is where the device sees this memory.** The device's access to
+///    [`DirectMemoryAccessRegion::bus_address`] plus an offset reaches the same byte the methods
+///    reach at that offset, for every offset in the region, and every call returns the same
+///    address. Under an input-output memory management unit (IOMMU) it is the IOMMU's address,
+///    not the processor's physical one.
+/// 2. **The memory is valid for the region's length.** It is
+///    [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long, contiguous as the device sees it, and
+///    that span does not run past the top of the address space.
+/// 3. **Nobody else accesses it.** Apart from the device, the memory is read and written only
+///    through this trait's methods on this one value: no other mapping, no copy of the value that
+///    reaches the same memory, no other device.
+/// 4. **It stays mapped while the value lives.** The memory is not freed, unmapped or handed to
+///    anything else until the value is dropped, so a value that is never dropped (leaked with
+///    `core::mem::forget`, for example) keeps it forever.
+#[allow(unsafe_code)] // The four promises above are the contract; the crate implements nothing.
+pub unsafe trait DirectMemoryAccessRegion {
+    /// The bus address of the region's first byte: where the device sees offset 0. The data plane
+    /// reads it once, when it takes the region. Provisional name.
+    fn bus_address(&self) -> u64;
     /// Read the little-endian `u64` at `offset`, as one volatile 64-bit load.
     fn read_u64(&self, offset: u64) -> u64;
     /// Write `value` at `offset`, little-endian, as one volatile 64-bit store.
@@ -26,7 +55,8 @@ pub trait DirectMemoryAccessRegion {
 }
 
 /// The two tail registers, and the ordering between them and the region. The only register writes
-/// the data plane makes.
+/// the data plane makes while it runs; stopping it ([`DataPlane::stop`]) goes through
+/// [`Hardware`].
 ///
 /// Each tail write is one volatile 32-bit store to the queue's page of BAR0. The device acts on
 /// every transmit tail write, so none may be dropped or merged.
@@ -80,49 +110,50 @@ impl core::fmt::Display for TransmitError {
 
 impl core::error::Error for TransmitError {}
 
-/// **The data plane**: two ring cursors and the region's physical base. Everything a network stack
-/// does to the device goes through this, so all of it runs on the host against a simulated
-/// device.
+/// **The data plane**: the DMA region, the device's registers and two ring cursors. Everything a
+/// network stack does to the device goes through this, so all of it runs on the host against a
+/// simulated device. It owns the region and the registers (`D`), and gives the region back only
+/// after stopping the device's DMA ([`DataPlane::stop`], or dropping it). Every method is safe;
+/// the one `unsafe` a caller writes is the `unsafe impl` of [`DirectMemoryAccessRegion`].
 ///
-/// One frame each way, a `Vec<u8>` as the region and two integers as the tails (hidden here, shown
-/// in `examples/host_ring.rs`); on hardware they are the mapped memory and the queue registers.
+/// One frame each way, against a stand-in device (hidden here, shown in `examples/host_ring.rs`):
 ///
 /// ```
 /// use e1000e::{DataPlane, DirectMemoryAccessRegion, RECEIVE_STATUS_DESCRIPTOR_DONE, layout};
-/// # struct Region(Vec<u8>);
-/// # impl DirectMemoryAccessRegion for Region {
-/// #     fn read_u64(&self, o: u64) -> u64 { let mut w = [0; 8]; self.read_bytes(o, &mut w); u64::from_le_bytes(w) }
-/// #     fn write_u64(&mut self, o: u64, v: u64) { self.write_bytes(o, &v.to_le_bytes()) }
-/// #     fn read_bytes(&self, o: u64, out: &mut [u8]) { out.copy_from_slice(&self.0[o as usize..][..out.len()]) }
-/// #     fn write_bytes(&mut self, o: u64, s: &[u8]) { self.0[o as usize..][..s.len()].copy_from_slice(s) }
-/// # }
-/// # #[derive(Default)] struct TailRegisters { receive: u32, transmit: u32 }
-/// # impl e1000e::Tails for TailRegisters {
-/// #     fn set_receive_tail(&mut self, v: u32) { self.receive = v }
-/// #     fn set_transmit_tail(&mut self, v: u32) { self.transmit = v }
-/// #     fn barrier(&mut self) { core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst) }
-/// # }
-/// # fn main() -> Result<(), e1000e::TransmitError> {
+/// # use std::{cell::RefCell, rc::Rc};
+/// /// Where the device sees the region.
 /// const BASE: u64 = 0x1000_0000;
-/// let mut region = Region(vec![0; layout::DIRECT_MEMORY_ACCESS_REGION_BYTES as usize]);
-/// let mut tails = TailRegisters::default();
-/// let mut data_plane = DataPlane::new(BASE);
-/// data_plane.start(&mut region, &mut tails);
+/// # struct Region(Rc<RefCell<Vec<u8>>>);
+/// # // SAFETY: the simulated device, through the other `Rc`, is the only other user of the memory.
+/// # unsafe impl DirectMemoryAccessRegion for Region { fn bus_address(&self) -> u64 { BASE } fn read_u64(&self, o: u64) -> u64 { let mut w = [0; 8]; self.read_bytes(o, &mut w); u64::from_le_bytes(w) } fn write_u64(&mut self, o: u64, v: u64) { self.write_bytes(o, &v.to_le_bytes()) } fn read_bytes(&self, o: u64, out: &mut [u8]) { out.copy_from_slice(&self.0.borrow()[o as usize..][..out.len()]) } fn write_bytes(&mut self, o: u64, s: &[u8]) { self.0.borrow_mut()[o as usize..][..s.len()].copy_from_slice(s) } }
+/// # #[derive(Debug, Default)] struct Registers { receive: u32, transmit: u32 }
+/// # impl e1000e::Tails for Registers { fn set_receive_tail(&mut self, v: u32) { self.receive = v } fn set_transmit_tail(&mut self, v: u32) { self.transmit = v } fn barrier(&mut self) {} }
+/// # impl e1000e::Hardware for Registers { fn read(&mut self, _: u32) -> u32 { 0 } fn write(&mut self, _: u32, _: u32) {} fn read_flash_status(&mut self, _: u32) -> u16 { 0 } fn delay_microseconds(&mut self, _: u64) {} fn pci_vendor_id(&mut self) -> u16 { e1000e::VENDOR_INTEL } fn note(&mut self, _: e1000e::platform_controller_hub::sequence::BringUpObservation) {} }
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # let memory = Rc::new(RefCell::new(vec![0; layout::DIRECT_MEMORY_ACCESS_REGION_BYTES as usize]));
+/// # let device = |offset: u64, bytes: &[u8]| memory.borrow_mut()[offset as usize..][..bytes.len()].copy_from_slice(bytes);
+/// let mut data_plane = DataPlane::new(Region(memory.clone()), Registers::default());
+/// data_plane.start();
 /// // The device writes a 60-byte frame into the buffer descriptor 0 names, then its status.
 /// let descriptor = layout::receive_descriptor(0);
-/// region.write_bytes(region.read_u64(descriptor) - BASE, &[0xab; 60]);
+/// let buffer = data_plane.region().read_u64(descriptor) - BASE;
+/// device(buffer, &[0xab; 60]);
 /// let done = u64::from(RECEIVE_STATUS_DESCRIPTOR_DONE | e1000e::RECEIVE_STATUS_END_OF_PACKET);
-/// region.write_u64(descriptor + 8, 60 | done << 32);
+/// device(descriptor + 8, &(60 | done << 32).to_le_bytes());
 /// let mut frame = [0; 2048];
-/// assert_eq!(data_plane.receive(&mut region, &mut tails, &mut frame), Some(60));
+/// assert_eq!(data_plane.receive(&mut frame), Some(60));
 /// // One frame out: transmit descriptor 0 is filled and the tail moves past it.
-/// data_plane.transmit(&mut region, &mut tails, &frame[..60])?;
-/// assert_eq!(tails.transmit, 1);
+/// data_plane.transmit(&frame[..60])?;
+/// assert_eq!(data_plane.device().transmit, 1);
+/// // Stop the device's DMA and take the region back.
+/// let (_region, _registers) = data_plane.stop()?;
 /// # Ok(()) }
 /// ```
 #[derive(Debug)]
-pub struct DataPlane {
-    physical_address: u64,
+pub struct DataPlane<R: DirectMemoryAccessRegion, D: Tails + Hardware> {
+    /// `None` only inside [`DataPlane::stop`] and [`Drop::drop`], once the two are taken out.
+    owned: Option<Owned<R, D>>,
+    bus_address: u64,
     receive_next: u16,
     transmit_next: u16,
     transmit_clean: u16,
@@ -130,45 +161,173 @@ pub struct DataPlane {
     dropped_for_lack_of_room: u32,
 }
 
-impl DataPlane {
-    /// A data plane over the region at `data_plane_physical_address`. Call [`DataPlane::start`]
-    /// before anything else.
+#[derive(Debug)]
+struct Owned<R, D> {
+    region: R,
+    device: D,
+}
+
+/// The device's DMA did not stop: [`DataPlane::stop`] cleared both enables and asked the device to
+/// stop mastering the bus, and `STATUS.GIO_MASTER_ENABLE` was still set when the wait ran out. The
+/// region was leaked, since the device may still write it; the registers come back here. A
+/// device in this state needs a reset (as [`platform_controller_hub::sequence::global_reset`]
+/// makes) before it is used again. Provisional name.
+#[derive(Debug)]
+pub struct DeviceDidNotStop<D> {
+    device: D,
+}
+
+impl<D> DeviceDidNotStop<D> {
+    /// The registers, to reset the device or report it. Provisional name.
+    pub fn into_device(self) -> D {
+        self.device
+    }
+}
+
+impl<D> core::fmt::Display for DeviceDidNotStop<D> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("the device was still mastering the bus when the wait ran out")
+    }
+}
+
+impl<D: core::fmt::Debug> core::error::Error for DeviceDidNotStop<D> {}
+
+/// Stop the device's DMA, as `e1000e_disable_pcie_master` does before a reset, and report whether
+/// it stopped. Clear `RCTL.EN` and `TCTL.EN`, so neither ring is walked further; set
+/// `CTRL.GIO_MASTER_DISABLE`, so the device issues no new bus-master request; then wait, up to
+/// [`platform_controller_hub::reset::MASTER_WAIT_MICROSECONDS`] in 100-microsecond steps, for
+/// `STATUS.GIO_MASTER_ENABLE` to clear, which says every request it had issued has completed.
+fn stop_direct_memory_access(device: &mut impl Hardware) -> bool {
+    use platform_controller_hub::reset;
+    let receive_control = device.read(registers::RECEIVE_CONTROL_REGISTER);
+    device.write(
+        registers::RECEIVE_CONTROL_REGISTER,
+        receive_control & !control_registers::RECEIVE_CONTROL_ENABLE,
+    );
+    let transmit_control = device.read(registers::TRANSMIT_CONTROL_REGISTER);
+    device.write(
+        registers::TRANSMIT_CONTROL_REGISTER,
+        transmit_control & !control_registers::TRANSMIT_CONTROL_ENABLE,
+    );
+    let device_control = device.read(registers::DEVICE_CONTROL_REGISTER);
+    device.write(
+        registers::DEVICE_CONTROL_REGISTER,
+        device_control | reset::CTRL_GIO_MASTER_DISABLE,
+    );
+    for _ in 0..reset::MASTER_WAIT_MICROSECONDS / 100 {
+        if device.read(registers::DEVICE_STATUS_REGISTER) & reset::STATUS_GIO_MASTER_ENABLE == 0 {
+            return true;
+        }
+        device.delay_microseconds(100);
+    }
+    false
+}
+
+impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
+    /// A data plane that owns `region` and `device`. Call [`DataPlane::start`] before anything
+    /// else. The device's rings must already be programmed at the region's bus address, as the
+    /// kernel half's bring-up leaves them.
     ///
     /// # Panics
     ///
-    /// When the region, [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long, would run past the
-    /// top of the physical address space, since every buffer address is the base plus an offset.
-    /// [`DataPlane::try_new`] refuses that case instead.
-    pub fn new(data_plane_physical_address: u64) -> DataPlane {
-        match DataPlane::try_new(data_plane_physical_address) {
-            Some(data_plane) => data_plane,
-            None => {
+    /// When the region, [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long from its bus address,
+    /// would run past the top of the address space, since every buffer address is the base plus
+    /// an offset. A region that keeps its promises never does; [`DataPlane::try_new`] refuses that
+    /// case instead.
+    pub fn new(region: R, device: D) -> DataPlane<R, D> {
+        match DataPlane::try_new(region, device) {
+            Ok(data_plane) => data_plane,
+            Err(_) => {
                 panic!("the direct memory access region runs past the top of the address space")
             }
         }
     }
 
-    /// A data plane over the region at `data_plane_physical_address`, or `None` when the region,
-    /// [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long, would run past the top of the physical
-    /// address space. [`DataPlane::new`] without the panic, for a caller whose mapping does not
-    /// already rule that case out. Provisional name.
+    /// A data plane that owns `region` and `device`, or both back when the region,
+    /// [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long from its bus address, would run past the
+    /// top of the address space. [`DataPlane::new`] without the panic. Provisional name.
     ///
-    /// ```
-    /// use e1000e::{DataPlane, layout::DIRECT_MEMORY_ACCESS_REGION_BYTES};
+    /// # Errors
     ///
-    /// assert!(DataPlane::try_new(0x8000_0000).is_some());
-    /// assert!(DataPlane::try_new(u64::MAX - DIRECT_MEMORY_ACCESS_REGION_BYTES + 1).is_none());
-    /// ```
-    pub fn try_new(data_plane_physical_address: u64) -> Option<DataPlane> {
-        data_plane_physical_address.checked_add(layout::DIRECT_MEMORY_ACCESS_REGION_BYTES)?;
-        Some(DataPlane {
-            physical_address: data_plane_physical_address,
+    /// The region and the device, untouched, when the region would wrap.
+    pub fn try_new(region: R, device: D) -> Result<DataPlane<R, D>, (R, D)> {
+        let bus_address = region.bus_address();
+        if bus_address
+            .checked_add(layout::DIRECT_MEMORY_ACCESS_REGION_BYTES)
+            .is_none()
+        {
+            return Err((region, device));
+        }
+        Ok(DataPlane {
+            owned: Some(Owned { region, device }),
+            bus_address,
             receive_next: 0,
             transmit_next: 0,
             transmit_clean: 0,
             dropped: 0,
             dropped_for_lack_of_room: 0,
         })
+    }
+
+    fn owned(&self) -> &Owned<R, D> {
+        match &self.owned {
+            Some(owned) => owned,
+            None => unreachable!("taken only by stop and drop, which consume the data plane"),
+        }
+    }
+
+    fn owned_mut(&mut self) -> &mut Owned<R, D> {
+        match &mut self.owned {
+            Some(owned) => owned,
+            None => unreachable!("taken only by stop and drop, which consume the data plane"),
+        }
+    }
+
+    /// The region, to read what the device wrote (a status the caller wants to see before
+    /// [`DataPlane::receive`] consumes it, for example). Read-only: a write could aim a descriptor
+    /// outside the region. Provisional name.
+    pub fn region(&self) -> &R {
+        &self.owned().region
+    }
+
+    /// The registers, to read what the device reports. Provisional name.
+    pub fn device(&self) -> &D {
+        &self.owned().device
+    }
+
+    /// The registers, for the work the data plane does not do (acknowledging an interrupt or
+    /// reading the link, for example). Provisional name.
+    pub fn device_mut(&mut self) -> &mut D {
+        &mut self.owned_mut().device
+    }
+
+    /// Stop the device's DMA and hand back the region and the registers. Clear `RCTL.EN` and
+    /// `TCTL.EN`, set `CTRL.GIO_MASTER_DISABLE` and wait, up to 80 milliseconds, for
+    /// `STATUS.GIO_MASTER_ENABLE` to clear. The device is left with bus mastering disabled, and
+    /// needs a reset before it is brought up again. Provisional name.
+    ///
+    /// # Errors
+    ///
+    /// [`DeviceDidNotStop`], holding the registers, when the wait runs out. The region is leaked
+    /// then, never returned: the device may still write it.
+    ///
+    /// # Dropping and leaking
+    ///
+    /// Dropping a data plane stops the device the same way, then drops the registers and, if the
+    /// device stopped, the region; if it did not, the region is leaked rather than released under
+    /// a device that may still write it. Leaking the data plane itself (`core::mem::forget`)
+    /// leaks the region with it, which is sound for the same reason: the memory is never handed
+    /// back, so nothing else can be given it while the device runs.
+    pub fn stop(mut self) -> Result<(R, D), DeviceDidNotStop<D>> {
+        let Some(Owned { region, mut device }) = self.owned.take() else {
+            unreachable!("taken only by stop and drop, which consume the data plane");
+        };
+        if stop_direct_memory_access(&mut device) {
+            Ok((region, device))
+        } else {
+            core::mem::forget(region);
+            Err(DeviceDidNotStop { device })
+        }
     }
 
     /// A running count of the frames the device wrote that [`DataPlane::receive`] did not
@@ -196,12 +355,14 @@ impl DataPlane {
     /// tails at zero; the receive tail goes to the last slot, which gives the device every
     /// descriptor but one (a ring with head equal to tail is empty, so one slot always separates
     /// them).
-    pub fn start(&mut self, region: &mut impl DirectMemoryAccessRegion, tails: &mut impl Tails) {
+    pub fn start(&mut self) {
+        let bus_address = self.bus_address;
+        let Owned { region, device } = self.owned_mut();
         for index in 0..RECEIVE_ENTRIES {
             let descriptor_offset = layout::receive_descriptor(index);
             region.write_u64(
                 descriptor_offset,
-                self.physical_address + layout::receive_buffer(index),
+                bus_address + layout::receive_buffer(index),
             );
             region.write_u64(descriptor_offset + 8, 0);
         }
@@ -210,8 +371,8 @@ impl DataPlane {
             region.write_u64(descriptor_offset, 0);
             region.write_u64(descriptor_offset + 8, 0);
         }
-        tails.barrier();
-        tails.set_receive_tail(u32::from(RECEIVE_ENTRIES - 1));
+        device.barrier();
+        device.set_receive_tail(u32::from(RECEIVE_ENTRIES - 1));
     }
 
     /// Take the next received frame into `out`, returning its length, or `None` when no frame was
@@ -226,12 +387,11 @@ impl DataPlane {
     /// either that the device has written nothing new or that this call reached its limit; a
     /// caller that wants every pending frame calls again, and [`DataPlane::receive_cursor`] names
     /// the descriptor the next call starts from.
-    pub fn receive(
-        &mut self,
-        region: &mut impl DirectMemoryAccessRegion,
-        tails: &mut impl Tails,
-        out: &mut [u8],
-    ) -> Option<usize> {
+    pub fn receive(&mut self, out: &mut [u8]) -> Option<usize> {
+        let bus_address = self.bus_address;
+        let Some(Owned { region, device }) = &mut self.owned else {
+            unreachable!("taken only by stop and drop, which consume the data plane")
+        };
         for _ in 0..RECEIVE_ENTRIES {
             let descriptor_offset = layout::receive_descriptor(self.receive_next);
             let word = region.read_u64(descriptor_offset + 8);
@@ -241,7 +401,7 @@ impl DataPlane {
             }
             // The status was read before the bytes it covers, and nothing else stops a weakly
             // ordered CPU reading the buffer first.
-            tails.barrier();
+            device.barrier();
             let got = match verdict {
                 ReceiveVerdict::Frame(n) => {
                     region.read_bytes(layout::receive_buffer(self.receive_next), &mut out[..n]);
@@ -262,11 +422,11 @@ impl DataPlane {
             // then hand the slot back by making it the tail.
             region.write_u64(
                 descriptor_offset,
-                self.physical_address + layout::receive_buffer(self.receive_next),
+                bus_address + layout::receive_buffer(self.receive_next),
             );
             region.write_u64(descriptor_offset + 8, 0);
-            tails.barrier();
-            tails.set_receive_tail(u32::from(self.receive_next));
+            device.barrier();
+            device.set_receive_tail(u32::from(self.receive_next));
             self.receive_next = (self.receive_next + 1) % RECEIVE_ENTRIES;
             if got.is_some() {
                 return got;
@@ -283,39 +443,37 @@ impl DataPlane {
     ///   [`MAXIMUM_FRAME_BYTES`].
     /// - [`TransmitError::Full`] when every transmit descriptor is still the device's, after
     ///   reclaiming those it has finished. Nothing is queued; the caller tries again later.
-    pub fn transmit(
-        &mut self,
-        region: &mut impl DirectMemoryAccessRegion,
-        tails: &mut impl Tails,
-        frame: &[u8],
-    ) -> Result<(), TransmitError> {
+    pub fn transmit(&mut self, frame: &[u8]) -> Result<(), TransmitError> {
         if frame.is_empty() || frame.len() > MAXIMUM_FRAME_BYTES {
             return Err(TransmitError::BadLength);
         }
-        self.reclaim(region);
+        self.reclaim();
         let next = (self.transmit_next + 1) % TRANSMIT_ENTRIES;
         if next == self.transmit_clean {
             return Err(TransmitError::Full);
         }
-        region.write_bytes(layout::transmit_buffer(self.transmit_next), frame);
-        let descriptor_offset = layout::transmit_descriptor(self.transmit_next);
+        let bus_address = self.bus_address;
+        let transmit_next = self.transmit_next;
+        let Owned { region, device } = self.owned_mut();
+        region.write_bytes(layout::transmit_buffer(transmit_next), frame);
+        let descriptor_offset = layout::transmit_descriptor(transmit_next);
         region.write_u64(
             descriptor_offset,
-            self.physical_address + layout::transmit_buffer(self.transmit_next),
+            bus_address + layout::transmit_buffer(transmit_next),
         );
         region.write_u64(
             descriptor_offset + 8,
             transmit_descriptor_command_word(frame.len() as u16),
         );
-        tails.barrier();
+        device.barrier();
         self.transmit_next = next;
-        tails.set_transmit_tail(u32::from(next));
+        self.owned_mut().device.set_transmit_tail(u32::from(next));
         Ok(())
     }
 
     /// Is there a free transmit descriptor right now? Reclaims first.
-    pub fn can_transmit(&mut self, region: &mut impl DirectMemoryAccessRegion) -> bool {
-        self.reclaim(region);
+    pub fn can_transmit(&mut self) -> bool {
+        self.reclaim();
         (self.transmit_next + 1) % TRANSMIT_ENTRIES != self.transmit_clean
     }
 
@@ -323,16 +481,31 @@ impl DataPlane {
     /// every frame, so the device writes `DD` on each in order. The clean cursor never passes the
     /// next one, so a ring's worth of steps is always enough, and the bound makes that a limit
     /// the loop keeps rather than a property the cursor arithmetic has to hold.
-    fn reclaim(&mut self, region: &impl DirectMemoryAccessRegion) {
+    fn reclaim(&mut self) {
         for _ in 0..TRANSMIT_ENTRIES {
             if self.transmit_clean == self.transmit_next {
                 break;
             }
-            let word = region.read_u64(layout::transmit_descriptor(self.transmit_clean) + 8);
+            let word = self
+                .owned()
+                .region
+                .read_u64(layout::transmit_descriptor(self.transmit_clean) + 8);
             if (word >> 32) as u8 & TRANSMIT_STATUS_DESCRIPTOR_DONE == 0 {
                 break;
             }
             self.transmit_clean = (self.transmit_clean + 1) % TRANSMIT_ENTRIES;
+        }
+    }
+}
+
+impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> Drop for DataPlane<R, D> {
+    /// Stop the device's DMA, as [`DataPlane::stop`] does, before the region is released; leak the
+    /// region if the device did not stop.
+    fn drop(&mut self) {
+        if let Some(Owned { region, mut device }) = self.owned.take()
+            && !stop_direct_memory_access(&mut device)
+        {
+            core::mem::forget(region);
         }
     }
 }

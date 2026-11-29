@@ -1,5 +1,5 @@
 #![no_std]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 //! **The Intel `e1000e` family, as pure logic**: the 82574L and the Sunrise Point I219.
 //!
 //! Everything a driver computes, and nothing it touches. A driver may split into a kernel half
@@ -7,9 +7,14 @@
 //! that fills descriptors and moves the tails; this crate serves either, or one driver that does
 //! both. A ring's base and tail share a page ([`registers`]), so with an input-output memory
 //! management unit (IOMMU) confining direct memory access (DMA), a stack half needs only
-//! [`RECEIVE_QUEUE_PAGE`] and [`TRANSMIT_QUEUE_PAGE`] mapped. The register facts
+//! [`RECEIVE_QUEUE_PAGE`] and [`TRANSMIT_QUEUE_PAGE`] mapped to move frames; stopping the device
+//! when its [`DataPlane`] ends takes four registers in the first page of base address register 0 (BAR0) as well, which a stack
+//! half reaches itself or asks the kernel half to write. The register facts
 //! come from Linux's `regs.h`, `defines.h` and `hw.h` for the 82574L and from FreeBSD's Intel
 //! shared code for the I219 ([`platform_controller_hub`]).
+//!
+//! The crate has one `unsafe` item, the [`DirectMemoryAccessRegion`] trait, whose implementation
+//! is the caller's promise about its memory; every function is safe to call.
 
 //! # BUGS
 //!
@@ -59,7 +64,7 @@ pub use control_registers::{
     station_mac_address_from_receive_words, transmit_control_register_value,
     transmit_inter_packet_gap_register_value,
 };
-pub use data_plane::{DataPlane, DirectMemoryAccessRegion, Tails, TransmitError};
+pub use data_plane::{DataPlane, DeviceDidNotStop, DirectMemoryAccessRegion, Tails, TransmitError};
 use descriptor::*;
 pub use descriptor::{
     BUFFER_BYTES, MAXIMUM_FRAME_BYTES, RECEIVE_ENTRIES, RECEIVE_FRAME_ERROR_MASK,

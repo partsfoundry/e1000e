@@ -144,7 +144,9 @@ enum Step {
     Write(u32, u32),
     Delay(u64),
     Status,
-    Descriptor(u16, [u64; 2]),
+    /// A store to the DMA region, at a byte offset from its base.
+    RegionWrite(u64, u64),
+    Barrier,
 }
 
 type Log = core::cell::RefCell<std::vec::Vec<Step>>;
@@ -186,15 +188,53 @@ impl flush::FlushSupport for Ring<'_> {
         self.log.borrow_mut().push(Step::Status);
         self.statuses.remove(0)
     }
-    fn write_transmit_descriptor(&mut self, index: u16, words: [u64; 2]) {
-        self.log.borrow_mut().push(Step::Descriptor(index, words));
+    fn barrier(&mut self) {
+        self.log.borrow_mut().push(Step::Barrier);
     }
+}
+
+/// A DMA region at `bus_address` that logs every store to the same log and reads as zero.
+struct LoggedRegion<'a> {
+    bus_address: u64,
+    log: &'a Log,
+}
+
+// SAFETY: no memory stands behind it and no device reads it; the flush tests only log the stores.
+#[allow(unsafe_code)]
+unsafe impl crate::DirectMemoryAccessRegion for LoggedRegion<'_> {
+    fn bus_address(&self) -> u64 {
+        self.bus_address
+    }
+    fn read_u64(&self, _: u64) -> u64 {
+        0
+    }
+    fn write_u64(&mut self, offset: u64, value: u64) {
+        self.log.borrow_mut().push(Step::RegionWrite(offset, value));
+    }
+    fn read_bytes(&self, _: u64, out: &mut [u8]) {
+        out.fill(0);
+    }
+    fn write_bytes(&mut self, _: u64, _: &[u8]) {
+        unreachable!("the flush writes descriptors only");
+    }
+}
+
+/// The two stores and the barrier the flush makes for the dummy descriptor at `index` of a
+/// transmit ring at bus address `ring`.
+fn dummy_descriptor(index: u16, ring: u64) -> [Step; 3] {
+    let offset = crate::layout::transmit_descriptor(index);
+    [
+        Step::RegionWrite(offset, ring),
+        Step::RegionWrite(offset + 8, flush::dummy_transmit_descriptor_command_word()),
+        Step::Barrier,
+    ]
 }
 
 const RECEIVE_CONTROL: u32 = 0x0400_8002;
 
 /// Runs the flush against a device whose transmit ring is at `device_ring` with its tail at
-/// `tail`, whose status reads return `statuses` in turn, for a caller whose ring is at `ring`.
+/// `tail`, whose status reads return `statuses` in turn, for a caller whose region puts its
+/// transmit ring at `ring`.
 fn flush_steps(
     statuses: &[u16],
     device_ring: u64,
@@ -247,7 +287,11 @@ fn flush_steps_with_length(
         statuses: statuses.to_vec(),
         log: &log,
     };
-    let outcome = flush::empty_descriptor_rings(&mut hardware, &mut rings, ring);
+    let mut region = LoggedRegion {
+        bus_address: ring - crate::layout::TRANSMIT_RING_OFFSET_BYTES,
+        log: &log,
+    };
+    let outcome = flush::empty_descriptor_rings(&mut hardware, &mut rings, &mut region);
     (outcome, log.into_inner())
 }
 
@@ -290,7 +334,7 @@ fn the_flush_refuses_a_transmit_ring_that_is_not_the_callers() {
     );
     let writes: std::vec::Vec<_> = steps
         .iter()
-        .filter(|s| matches!(s, Step::Write(..) | Step::Descriptor(..)))
+        .filter(|s| matches!(s, Step::Write(..) | Step::RegionWrite(..)))
         .collect();
     assert_eq!(writes, [&MULR_FIX_DISABLED]);
 }
@@ -312,7 +356,7 @@ fn the_flush_refuses_a_transmit_ring_of_another_length() {
     );
     let writes: std::vec::Vec<_> = steps
         .iter()
-        .filter(|s| matches!(s, Step::Write(..) | Step::Descriptor(..)))
+        .filter(|s| matches!(s, Step::Write(..) | Step::RegionWrite(..)))
         .collect();
     assert_eq!(writes, [&MULR_FIX_DISABLED]);
 }
@@ -343,7 +387,9 @@ fn the_flush_runs_both_rings_in_freebsds_order() {
             Step::Read(TRANSMIT_CONTROL_REGISTER),
             Step::Write(TRANSMIT_CONTROL_REGISTER, 0x8 | 0x2),
             Step::Read(TRANSMIT_DESCRIPTOR_TAIL_REGISTER),
-            Step::Descriptor(15, [ring, flush::dummy_transmit_descriptor_command_word()]),
+            dummy_descriptor(15, ring)[0],
+            dummy_descriptor(15, ring)[1],
+            dummy_descriptor(15, ring)[2],
             Step::Write(TRANSMIT_DESCRIPTOR_TAIL_REGISTER, 0),
             Step::Delay(250),
             Step::Status,
@@ -377,10 +423,11 @@ fn the_flush_stops_after_the_transmit_ring_when_the_request_clears() {
     assert!(!steps.iter().any(
         |s| matches!(s, Step::Write(o, _) if *o == crate::registers::RECEIVE_CONTROL_REGISTER)
     ));
-    assert!(steps.contains(&Step::Descriptor(
-        0,
-        [0x1000, flush::dummy_transmit_descriptor_command_word()]
-    )));
+    assert!(
+        steps
+            .windows(3)
+            .any(|three| three == dummy_descriptor(0, 0x1000))
+    );
     assert!(steps.contains(&Step::Write(
         crate::registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
         1

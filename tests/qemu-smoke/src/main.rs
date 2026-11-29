@@ -2,8 +2,8 @@
 //! the controller's registers and the direct memory access (DMA) region, performs the bring-up
 //! order in `docs/bring-up.md` step by step, then sends one Address Resolution Protocol (ARP)
 //! request to QEMU's user-mode network gateway and receives its reply through
-//! [`e1000e::DataPlane`]. It prints each step to the serial port and ends QEMU with a pass or
-//! fail status. `run.sh` builds and runs it.
+//! [`e1000e::DataPlane`], and last stops the device and takes the region back. It prints each
+//! step to the serial port and ends QEMU with a pass or fail status. `run.sh` builds and runs it.
 
 #![no_std]
 #![no_main]
@@ -21,7 +21,8 @@ mod gateway_lookup;
 mod machine;
 mod receive_tail_cost;
 
-use e1000e::{DataPlane, DirectMemoryAccessRegion, Tails, layout, registers::*};
+use e1000e::platform_controller_hub::sequence::BringUpObservation;
+use e1000e::{DataPlane, DirectMemoryAccessRegion, Hardware, Tails, layout, registers::*};
 use machine::{EXIT_FAIL, EXIT_PASS, PciFunction, Registers, exit_qemu};
 
 /// The region's size, whole pages.
@@ -30,15 +31,25 @@ const REGION_BYTES: usize = layout::DIRECT_MEMORY_ACCESS_REGION_PAGES as usize *
 #[repr(C, align(4096))]
 struct RegionMemory([u8; REGION_BYTES]);
 
-/// The DMA region. Identity-mapped, so its address is the physical address the device is given.
+/// The DMA region. Identity-mapped with no IOMMU, so its address is the bus address the device is
+/// given.
 static mut REGION_MEMORY: RegionMemory = RegionMemory([0; REGION_BYTES]);
 
 /// The DMA region as the data plane reads and writes it: volatile accesses, bounded to the region.
+/// [`Region::take`] makes the only one.
 struct Region {
     base: *mut u8,
 }
 
 impl Region {
+    /// The one region over [`REGION_MEMORY`]. `smoke_main` calls it once, and nothing else names
+    /// the static.
+    fn take() -> Region {
+        Region {
+            base: (&raw mut REGION_MEMORY).cast::<u8>(),
+        }
+    }
+
     fn at(&self, offset: u64, length: usize) -> *mut u8 {
         let end = (offset as usize).checked_add(length);
         assert!(
@@ -50,7 +61,15 @@ impl Region {
     }
 }
 
-impl DirectMemoryAccessRegion for Region {
+// SAFETY: the bus address is the static's own address, which the device sees unchanged because the
+// boot stub identity-maps memory and the machine has no IOMMU. The static is `REGION_BYTES` long,
+// at least the region's length, and never freed. `Region::take` is called once and nothing else
+// reaches the static, so this value is the only way to it, and it lives as long as the program.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region {
+    fn bus_address(&self) -> u64 {
+        self.base as u64
+    }
     fn read_u64(&self, offset: u64) -> u64 {
         // SAFETY: `at` bounds the access; every offset the data plane passes is 8-aligned.
         u64::from_le(unsafe { core::ptr::read_volatile(self.at(offset, 8).cast::<u64>()) })
@@ -75,21 +94,91 @@ impl DirectMemoryAccessRegion for Region {
     }
 }
 
-/// The two tail registers, written through BAR0.
-struct TailRegisters<'a>(&'a Registers);
+/// How the receive tail reaches `RDT`.
+#[derive(Clone, Copy, PartialEq)]
+enum ReceiveTail {
+    /// Every value is stored when the data plane passes it.
+    EveryValue,
+    /// Only the newest value is kept, and [`QueueRegisters::store_held_receive_tail`] stores it.
+    HeldBack,
+}
 
-impl Tails for TailRegisters<'_> {
+/// The registers the data plane writes, through BAR0: the two tails while it runs, and the four
+/// of page 0 that stopping the device needs. Receive tail stores are counted.
+struct QueueRegisters<'a> {
+    registers: &'a Registers,
+    receive_tail: ReceiveTail,
+    held_receive_tail: Option<u32>,
+    receive_tail_stores: u32,
+}
+
+impl<'a> QueueRegisters<'a> {
+    fn new(registers: &'a Registers) -> Self {
+        QueueRegisters {
+            registers,
+            receive_tail: ReceiveTail::EveryValue,
+            held_receive_tail: None,
+            receive_tail_stores: 0,
+        }
+    }
+
+    /// Store the newest receive tail the data plane asked for, if it asked for one.
+    fn store_held_receive_tail(&mut self) {
+        if let Some(value) = self.held_receive_tail.take() {
+            self.barrier();
+            self.store_receive_tail(value);
+        }
+    }
+
+    fn store_receive_tail(&mut self, value: u32) {
+        self.registers
+            .write(RECEIVE_DESCRIPTOR_TAIL_REGISTER, value);
+        self.receive_tail_stores += 1;
+    }
+}
+
+impl Tails for QueueRegisters<'_> {
     fn set_receive_tail(&mut self, value: u32) {
-        self.0.write(RECEIVE_DESCRIPTOR_TAIL_REGISTER, value);
+        match self.receive_tail {
+            ReceiveTail::EveryValue => self.store_receive_tail(value),
+            ReceiveTail::HeldBack => self.held_receive_tail = Some(value),
+        }
     }
     fn set_transmit_tail(&mut self, value: u32) {
-        self.0.write(TRANSMIT_DESCRIPTOR_TAIL_REGISTER, value);
+        self.registers
+            .write(TRANSMIT_DESCRIPTOR_TAIL_REGISTER, value);
     }
     fn barrier(&mut self) {
         // x86_64 keeps stores in order and loads in order, as `Tails::barrier` states.
         core::sync::atomic::compiler_fence(core::sync::atomic::Ordering::SeqCst);
     }
 }
+
+impl Hardware for QueueRegisters<'_> {
+    fn read(&mut self, offset: u32) -> u32 {
+        self.registers.read(offset)
+    }
+    fn write(&mut self, offset: u32, value: u32) {
+        self.registers.write(offset, value);
+    }
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        fail("the data plane read the flash status")
+    }
+    fn delay_microseconds(&mut self, microseconds: u64) {
+        // No timer is set up; a register read leaves the guest for QEMU's device model and takes
+        // at least a microsecond, so this waits at least as long as asked.
+        for _ in 0..microseconds {
+            self.registers.read(DEVICE_STATUS_REGISTER);
+        }
+    }
+    fn pci_vendor_id(&mut self) -> u16 {
+        e1000e::VENDOR_INTEL
+    }
+    fn note(&mut self, _note: BringUpObservation) {}
+}
+
+/// The data plane as this program holds it.
+type SmokeDataPlane<'a> = DataPlane<Region, QueueRegisters<'a>>;
 
 /// How many register reads a wait makes before it gives up.
 const WAIT_READS: u32 = 10_000_000;
@@ -100,7 +189,7 @@ fn fail(reason: &str) -> ! {
 }
 
 /// Read `offset` until `done` holds of the value, or fail after [`WAIT_READS`] reads.
-fn wait_for(registers: &Registers, offset: u64, done: impl Fn(u32) -> bool, what: &str) -> u32 {
+fn wait_for(registers: &Registers, offset: u32, done: impl Fn(u32) -> bool, what: &str) -> u32 {
     for _ in 0..WAIT_READS {
         let value = registers.read(offset);
         if done(value) {
@@ -126,26 +215,38 @@ extern "C" fn smoke_main() -> ! {
     );
     let registers = Registers::new(memory_window_physical_address(function));
     let station = bring_up(function, &registers);
-    let region_physical_address = (&raw mut REGION_MEMORY) as u64;
-    let mut region = Region {
-        base: (&raw mut REGION_MEMORY).cast::<u8>(),
-    };
-    program_rings(&registers, region_physical_address);
-    let mut tails = TailRegisters(&registers);
-    let mut data_plane = DataPlane::new(region_physical_address);
-    data_plane.start(&mut region, &mut tails);
+    let region = Region::take();
+    program_rings(&registers, region.bus_address());
+    let mut data_plane = DataPlane::new(region, QueueRegisters::new(&registers));
+    data_plane.start();
     say!(
         "step 12: DataPlane::start posted {} receive buffers\n",
         e1000e::RECEIVE_ENTRIES - 1
     );
-    gateway_lookup::exchange(&mut data_plane, &mut region, &mut tails, station);
+    gateway_lookup::exchange(&mut data_plane, station);
     let transmitted = registers.read(GOOD_PACKETS_TRANSMITTED_COUNT_REGISTER);
     let received = registers.read(GOOD_PACKETS_RECEIVED_COUNT_REGISTER);
     say!("counters: {transmitted} good frames transmitted, {received} good frames received\n");
     if transmitted == 0 || received == 0 {
         fail("the frame counters did not move");
     }
-    receive_tail_cost::measure(&mut data_plane, &mut region, &registers, station);
+    receive_tail_cost::measure(&mut data_plane, &registers, station);
+    let Ok((_region, _registers)) = data_plane.stop() else {
+        fail("stop: the device was still mastering the bus when the wait ran out");
+    };
+    // The enable bit of `RCTL` and of `TCTL`, and `STATUS.GIO_MASTER_ENABLE`, from the 82574L
+    // datasheet.
+    const ENABLE: u32 = 1 << 1;
+    const BUS_MASTER_ENABLE: u32 = 1 << 19;
+    let enabled = registers.read(RECEIVE_CONTROL_REGISTER) & ENABLE != 0
+        || registers.read(TRANSMIT_CONTROL_REGISTER) & ENABLE != 0;
+    if enabled {
+        fail("stop: receive or transmit is still enabled");
+    }
+    if registers.read(DEVICE_STATUS_REGISTER) & BUS_MASTER_ENABLE != 0 {
+        fail("stop: the device still reports bus mastering");
+    }
+    say!("stopped: receive and transmit off, bus mastering off, region returned\n");
     say!("PASS\n");
     exit_qemu(EXIT_PASS)
 }
@@ -218,7 +319,7 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
     say!("step 6: station address ");
     gateway_lookup::say_mac_address(station);
     say!("\n");
-    for entry in 0..MULTICAST_TABLE_ARRAY_ENTRIES {
+    for entry in 0..MULTICAST_TABLE_ARRAY_ENTRIES as u32 {
         registers.write(MULTICAST_TABLE_ARRAY_REGISTER + entry * 4, 0);
     }
     say!("step 7: multicast table cleared\n");
@@ -227,8 +328,8 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
 
 /// Steps 8 to 11 of the 82574L list: both rings, legacy descriptors, the counters read once, and
 /// receive and transmit enabled.
-fn program_rings(registers: &Registers, region_physical_address: u64) {
-    let receive_ring = region_physical_address + layout::RECEIVE_RING_OFFSET_BYTES;
+fn program_rings(registers: &Registers, region_bus_address: u64) {
+    let receive_ring = region_bus_address + layout::RECEIVE_RING_OFFSET_BYTES;
     registers.write(
         RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
         receive_ring as u32,
@@ -248,7 +349,7 @@ fn program_rings(registers: &Registers, region_physical_address: u64) {
         filter & !e1000e::RECEIVE_FILTER_CONTROL_EXTENDED_DESCRIPTORS_ENABLE,
     );
     say!("step 9: legacy receive descriptors\n");
-    let transmit_ring = region_physical_address + layout::TRANSMIT_RING_OFFSET_BYTES;
+    let transmit_ring = region_bus_address + layout::TRANSMIT_RING_OFFSET_BYTES;
     registers.write(
         TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
         transmit_ring as u32,

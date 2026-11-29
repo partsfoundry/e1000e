@@ -1,48 +1,74 @@
-//! Drive both rings against a fake device on the host: the two traits over a `Vec<u8>` and two
-//! integers, a frame received and a frame sent.
+//! Drive both rings against a fake device on the host: the region over a shared `Vec<u8>`, the
+//! registers as integers, a frame received, a frame sent, and the device stopped.
 //!
 //! Run it with `cargo run --example host_ring`. On hardware, the region is the mapped direct memory
-//! access (DMA) memory and the tails are the queue registers, with the volatile accesses and the
-//! barrier that each trait's documentation states; everything else here stays the same.
+//! access (DMA) memory and the registers are BAR0, with the volatile accesses and the barrier that
+//! each trait's documentation states; everything else here stays the same.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use e1000e::platform_controller_hub::sequence::BringUpObservation;
 use e1000e::{
-    DataPlane, DirectMemoryAccessRegion, RECEIVE_ENTRIES, RECEIVE_STATUS_DESCRIPTOR_DONE,
-    RECEIVE_STATUS_END_OF_PACKET, TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, layout,
+    DataPlane, DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, RECEIVE_STATUS_DESCRIPTOR_DONE,
+    RECEIVE_STATUS_END_OF_PACKET, TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, VENDOR_INTEL, layout,
 };
 
-/// The DMA region. Plain memory is right here because the "device" below is this program; a real
-/// one needs volatile accesses.
-struct Region(Vec<u8>);
+/// Where the region sits in the device's view of memory.
+const BUS_ADDRESS: u64 = 0x1000_0000;
 
-impl DirectMemoryAccessRegion for Region {
+/// The memory both the driver and the "device" below reach. Plain memory is right here because
+/// the device is this program; a real one needs volatile accesses.
+type Memory = Rc<RefCell<Vec<u8>>>;
+
+fn read_u64(memory: &Memory, offset: u64) -> u64 {
+    let at = offset as usize;
+    let mut word = [0; 8];
+    word.copy_from_slice(&memory.borrow()[at..at + 8]);
+    u64::from_le_bytes(word)
+}
+
+fn write_u64(memory: &Memory, offset: u64, value: u64) {
+    let at = offset as usize;
+    memory.borrow_mut()[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+/// The DMA region the data plane owns.
+struct Region(Memory);
+
+// SAFETY: the memory is `DIRECT_MEMORY_ACCESS_REGION_BYTES` long and lives as long as the `Rc`.
+// The only other access is the simulated device in `main`, which plays the part of the hardware;
+// no real device is given `BUS_ADDRESS`.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region {
+    fn bus_address(&self) -> u64 {
+        BUS_ADDRESS
+    }
     fn read_u64(&self, offset: u64) -> u64 {
-        let at = offset as usize;
-        let mut word = [0; 8];
-        word.copy_from_slice(&self.0[at..at + 8]);
-        u64::from_le_bytes(word)
+        read_u64(&self.0, offset)
     }
     fn write_u64(&mut self, offset: u64, value: u64) {
-        let at = offset as usize;
-        self.0[at..at + 8].copy_from_slice(&value.to_le_bytes());
+        write_u64(&self.0, offset, value);
     }
     fn read_bytes(&self, offset: u64, out: &mut [u8]) {
         let at = offset as usize;
-        out.copy_from_slice(&self.0[at..at + out.len()]);
+        out.copy_from_slice(&self.0.borrow()[at..at + out.len()]);
     }
     fn write_bytes(&mut self, offset: u64, source: &[u8]) {
         let at = offset as usize;
-        self.0[at..at + source.len()].copy_from_slice(source);
+        self.0.borrow_mut()[at..at + source.len()].copy_from_slice(source);
     }
 }
 
-/// The two tail registers, as integers.
-#[derive(Default)]
-struct TailRegisters {
+/// The two tail registers, as integers, and the rest of BAR0, which reads as zero: a device that
+/// has stopped mastering the bus the moment it is asked to.
+#[derive(Debug, Default)]
+struct Registers {
     receive: u32,
     transmit: u32,
 }
 
-impl Tails for TailRegisters {
+impl Tails for Registers {
     fn set_receive_tail(&mut self, value: u32) {
         self.receive = value;
     }
@@ -54,53 +80,72 @@ impl Tails for TailRegisters {
     }
 }
 
-/// Where the region would sit in the device's view of memory.
-const REGION_PHYSICAL_ADDRESS: u64 = 0x1000_0000;
+impl Hardware for Registers {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+    fn write(&mut self, _offset: u32, _value: u32) {}
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        0
+    }
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+    fn pci_vendor_id(&mut self) -> u16 {
+        VENDOR_INTEL
+    }
+    fn note(&mut self, _note: BringUpObservation) {}
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut region = Region(vec![0; layout::DIRECT_MEMORY_ACCESS_REGION_BYTES as usize]);
-    let mut tails = TailRegisters::default();
-    let mut data_plane = DataPlane::new(REGION_PHYSICAL_ADDRESS);
-    data_plane.start(&mut region, &mut tails);
-    assert_eq!(tails.receive, u32::from(RECEIVE_ENTRIES - 1));
+    let memory: Memory = Rc::new(RefCell::new(vec![
+        0;
+        layout::DIRECT_MEMORY_ACCESS_REGION_BYTES
+            as usize
+    ]));
+    let mut data_plane = DataPlane::new(Region(Rc::clone(&memory)), Registers::default());
+    data_plane.start();
+    assert_eq!(data_plane.device().receive, u32::from(RECEIVE_ENTRIES - 1));
 
     // The device receives a 60-byte frame into descriptor 0: it reads the buffer address the
     // driver posted, writes the bytes there, then writes the length and status back.
     let descriptor = layout::receive_descriptor(0);
-    let buffer = region.read_u64(descriptor) - REGION_PHYSICAL_ADDRESS;
+    let buffer = (read_u64(&memory, descriptor) - BUS_ADDRESS) as usize;
     let frame: Vec<u8> = (0..60).collect();
-    region.write_bytes(buffer, &frame);
+    memory.borrow_mut()[buffer..buffer + frame.len()].copy_from_slice(&frame);
     let status = RECEIVE_STATUS_DESCRIPTOR_DONE | RECEIVE_STATUS_END_OF_PACKET;
-    region.write_u64(descriptor + 8, 60 | u64::from(status) << 32);
+    write_u64(&memory, descriptor + 8, 60 | u64::from(status) << 32);
 
     let mut out = [0u8; 2048];
     let length = data_plane
-        .receive(&mut region, &mut tails, &mut out)
+        .receive(&mut out)
         .ok_or("the device wrote a frame, and receive found none")?;
     assert_eq!(&out[..length], &frame[..]);
     assert_eq!(
-        tails.receive, 0,
+        data_plane.device().receive,
+        0,
         "descriptor 0 is handed back as the new tail"
     );
     println!("received {length} bytes");
 
     // Send a frame: the driver fills transmit descriptor 0 and moves the tail past it.
     let reply = [0xffu8; 42];
-    data_plane.transmit(&mut region, &mut tails, &reply)?;
-    assert_eq!(tails.transmit, 1);
+    data_plane.transmit(&reply)?;
+    assert_eq!(data_plane.device().transmit, 1);
     let descriptor = layout::transmit_descriptor(0);
-    let sent_from = region.read_u64(descriptor) - REGION_PHYSICAL_ADDRESS;
-    let mut sent = [0u8; 42];
-    region.read_bytes(sent_from, &mut sent);
-    assert_eq!(sent, reply);
+    let sent_from = (read_u64(&memory, descriptor) - BUS_ADDRESS) as usize;
+    assert_eq!(memory.borrow()[sent_from..sent_from + reply.len()], reply);
 
     // The device sends it and reports done, which frees the descriptor for the next frame.
-    let word = region.read_u64(descriptor + 8);
-    region.write_u64(
+    let word = read_u64(&memory, descriptor + 8);
+    write_u64(
+        &memory,
         descriptor + 8,
         word | u64::from(TRANSMIT_STATUS_DESCRIPTOR_DONE) << 32,
     );
-    assert!(data_plane.can_transmit(&mut region));
-    println!("sent {} bytes", sent.len());
+    assert!(data_plane.can_transmit());
+    println!("sent {} bytes", reply.len());
+
+    // Stop the device: once it no longer masters the bus, the region and the registers come back.
+    let (_region, _registers) = data_plane.stop()?;
+    println!("stopped");
     Ok(())
 }
