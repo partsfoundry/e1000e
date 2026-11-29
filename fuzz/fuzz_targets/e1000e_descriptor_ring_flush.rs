@@ -41,7 +41,7 @@ const TRANSMIT_ENABLE: u32 = 1 << 1;
 
 #[derive(Debug, PartialEq)]
 enum Event {
-    Write(u64, u32),
+    Write(u32, u32),
     Descriptor(u16, [u64; 2]),
 }
 
@@ -49,23 +49,23 @@ type Log = Rc<RefCell<Vec<Event>>>;
 
 /// The registers: the flush reads each one's starting value, and every write goes to the log.
 struct Registers {
-    values: [(u64, u32); 8],
+    values: [(u32, u32); 8],
     log: Log,
 }
 
 impl Hardware for Registers {
-    fn read(&mut self, offset: u64) -> u32 {
+    fn read(&mut self, offset: u32) -> u32 {
         self.values
             .iter()
             .find(|(known, _)| *known == offset)
             .map_or(0, |(_, value)| *value)
     }
 
-    fn write(&mut self, offset: u64, value: u32) {
+    fn write(&mut self, offset: u32, value: u32) {
         self.log.borrow_mut().push(Event::Write(offset, value));
     }
 
-    fn read_flash_status(&mut self, _offset: u64) -> u16 {
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
         panic!("the flush read the flash status");
     }
 

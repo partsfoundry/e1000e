@@ -75,21 +75,21 @@ impl core::error::Error for Error {}
 /// [`crate::layout`] do.
 #[doc(alias = "FLASH_BASE_ADDR")]
 #[doc(alias = "E1000_FLASH_BASE_ADDR")]
-pub(crate) const FLASH_REGISTERS_OFFSET_BYTES: u64 = 0xe000;
+pub(crate) const FLASH_REGISTERS_OFFSET_BYTES: u32 = 0xe000;
 /// Hardware Sequencing Flash Status (`HSFSTS`), low half; Hardware Sequencing Flash Control, high half
 /// (OpenBSD's `ICH_FLASH_HSFSTS`). An offset from the flash registers at `0xe000` in BAR0.
 #[doc(alias = "HSFSTS")]
 #[doc(alias = "E1000_HSFSTS")]
 #[doc(alias = "ICH_FLASH_HSFSTS")]
-pub const HARDWARE_SEQUENCING_FLASH_STATUS_REGISTER: u64 = 0x04;
+pub const HARDWARE_SEQUENCING_FLASH_STATUS_REGISTER: u32 = 0x04;
 /// Flash linear address (OpenBSD's `ICH_FLASH_FADDR`).
 #[doc(alias = "FADDR")]
 #[doc(alias = "ICH_FLASH_FADDR")]
-pub(crate) const FLASH_LINEAR_BYTE_OFFSET_REGISTER: u64 = 0x08;
+pub(crate) const FLASH_LINEAR_BYTE_OFFSET_REGISTER: u32 = 0x08;
 /// Flash data 0 (OpenBSD's `ICH_FLASH_FDATA0`).
 #[doc(alias = "FDATA0")]
 #[doc(alias = "ICH_FLASH_FDATA0")]
-pub(crate) const FLASH_DATA_0_REGISTER: u64 = 0x10;
+pub(crate) const FLASH_DATA_0_REGISTER: u32 = 0x10;
 
 /// `HSFSTS` bits (`union ich8_hws_flash_status`).
 pub mod flash_status {
@@ -335,20 +335,20 @@ mod proofs {
     }
 
     impl Hardware for AnyFlash {
-        fn read(&mut self, offset: u64) -> u32 {
+        fn read(&mut self, offset: u32) -> u32 {
             if offset == FLASH_REGISTERS_OFFSET_BYTES + HARDWARE_SEQUENCING_FLASH_STATUS_REGISTER {
                 u32::from(flash_status::DESCRIPTOR_VALID | flash_status::FLASH_CYCLE_DONE)
             } else {
                 kani::any()
             }
         }
-        fn write(&mut self, offset: u64, value: u32) {
+        fn write(&mut self, offset: u32, value: u32) {
             self.written = true;
             if offset == FLASH_REGISTERS_OFFSET_BYTES + FLASH_LINEAR_BYTE_OFFSET_REGISTER {
                 self.last_byte_offset = Some(value);
             }
         }
-        fn read_flash_status(&mut self, offset: u64) -> u16 {
+        fn read_flash_status(&mut self, offset: u32) -> u16 {
             self.read(offset) as u16
         }
         fn delay_microseconds(&mut self, _microseconds: u64) {}

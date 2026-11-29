@@ -4,14 +4,14 @@
 use super::*;
 
 /// The page of BAR0 holding receive queue 0's registers: one of the two pages a stack half maps.
-pub const RECEIVE_QUEUE_PAGE: u64 = 0x2000;
+pub const RECEIVE_QUEUE_PAGE: u32 = 0x2000;
 
 /// The page of BAR0 holding transmit queue 0's registers: one of the two pages a stack half maps.
-pub const TRANSMIT_QUEUE_PAGE: u64 = 0x3000;
+pub const TRANSMIT_QUEUE_PAGE: u32 = 0x3000;
 
 /// Where `RDT` sits inside [`RECEIVE_QUEUE_PAGE`], and `TDT` inside [`TRANSMIT_QUEUE_PAGE`]: the
 /// same offset.
-pub const TAIL_IN_PAGE: u64 = registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER - RECEIVE_QUEUE_PAGE;
+pub const TAIL_IN_PAGE: u32 = registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER - RECEIVE_QUEUE_PAGE;
 
 pub(crate) const PAGE_BYTES: u64 = 4096;
 

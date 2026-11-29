@@ -169,11 +169,11 @@ pub fn station_mac_address_from_receive_words(
 /// struct Status(u32);
 ///
 /// impl Hardware for Status {
-///     fn read(&mut self, _offset: u64) -> u32 {
+///     fn read(&mut self, _offset: u32) -> u32 {
 ///         self.0
 ///     }
-///     fn write(&mut self, _offset: u64, _value: u32) {}
-///     fn read_flash_status(&mut self, _offset: u64) -> u16 {
+///     fn write(&mut self, _offset: u32, _value: u32) {}
+///     fn read_flash_status(&mut self, _offset: u32) -> u16 {
 ///         0
 ///     }
 ///     fn delay_microseconds(&mut self, _microseconds: u64) {}

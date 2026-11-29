@@ -856,15 +856,15 @@ fn a_receive_tail_held_back_to_one_store_per_burst_hands_back_every_slot() {
 struct DeviceStatus(u32);
 
 impl Hardware for DeviceStatus {
-    fn read(&mut self, offset: u64) -> u32 {
+    fn read(&mut self, offset: u32) -> u32 {
         if offset == registers::DEVICE_STATUS_REGISTER {
             self.0
         } else {
             0
         }
     }
-    fn write(&mut self, _: u64, _: u32) {}
-    fn read_flash_status(&mut self, _: u64) -> u16 {
+    fn write(&mut self, _: u32, _: u32) {}
+    fn read_flash_status(&mut self, _: u32) -> u16 {
         0
     }
     fn delay_microseconds(&mut self, _: u64) {}
