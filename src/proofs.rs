@@ -64,7 +64,13 @@ struct AnyWordRegion {
     status_reads: core::cell::Cell<u32>,
 }
 
-impl DirectMemoryAccessRegion for AnyWordRegion {
+// SAFETY: no memory stands behind it and no device reads it; every read is the model checker's
+// choice and every write is dropped.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for AnyWordRegion {
+    fn bus_address(&self) -> u64 {
+        0x8000_0000
+    }
     fn read_u64(&self, offset: u64) -> u64 {
         if offset < layout::TRANSMIT_RING_OFFSET_BYTES && offset % 16 == 8 {
             self.status_reads.set(self.status_reads.get() + 1);
@@ -84,6 +90,23 @@ impl Tails for AnyTails {
     fn barrier(&mut self) {}
 }
 
+/// The four registers stopping the device touches: every read is zero, so the device reports no
+/// request pending and the data plane's drop at the end of the harness returns at once.
+impl Hardware for AnyTails {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+    fn write(&mut self, _offset: u32, _value: u32) {}
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        0
+    }
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+    fn pci_vendor_id(&mut self) -> u16 {
+        VENDOR_INTEL
+    }
+    fn note(&mut self, _note: platform_controller_hub::sequence::BringUpObservation) {}
+}
+
 /// Falsification: replayable `falsifications/proofs.one_receive_examines_at_most_one_lap_of_the_ring.patch`
 /// **One call to `receive` examines at most one lap of the ring, whatever the device writes.** Every
 /// status word is chosen afresh at each read, so the device may write each descriptor again the
@@ -92,11 +115,11 @@ impl Tails for AnyTails {
 #[kani::proof]
 #[kani::unwind(66)]
 fn one_receive_examines_at_most_one_lap_of_the_ring() {
-    let mut region = AnyWordRegion {
+    let region = AnyWordRegion {
         status_reads: core::cell::Cell::new(0),
     };
-    let mut data_plane = DataPlane::new(0x8000_0000);
+    let mut data_plane = DataPlane::new(region, AnyTails);
     let mut out = [0u8; 64];
-    let _ = data_plane.receive(&mut region, &mut AnyTails, &mut out);
-    assert!(region.status_reads.get() <= u32::from(RECEIVE_ENTRIES));
+    let _ = data_plane.receive(&mut out);
+    assert!(data_plane.region().status_reads.get() <= u32::from(RECEIVE_ENTRIES));
 }

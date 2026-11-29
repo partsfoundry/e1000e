@@ -11,6 +11,22 @@ sentence beside it.
   offsets, `RECEIVE_QUEUE_PAGE`, `TRANSMIT_QUEUE_PAGE`, `TAIL_IN_PAGE` and
   `flush::PCI_CONFIGURATION_DESCRIPTOR_RING_STATUS_REGISTER`) is `u32`. The offsets of the direct
   memory access region trait stay `u64`. The physical layer device registers were already `u32`.
+- Breaking: the direct memory access (DMA) region reports its own bus address, and the data plane
+  owns it. Every function in the crate is safe to call, and the only `unsafe` a caller writes is
+  one `unsafe impl`. `DirectMemoryAccessRegion` is an `unsafe trait` with `bus_address`. Its
+  `# Safety` section states the four promises an implementation makes. The bus address is where
+  the device sees the memory, the memory is valid for the region's length, nothing else reaches
+  it, and it stays mapped while the value lives. `DataPlane::new` and `try_new` take the region and
+  the registers (`Tails` and `Hardware`) by value instead of a physical address, and `start`,
+  `receive`, `transmit` and `can_transmit` no longer take them. `try_new` gives both back when the
+  region would run past the top of the address space. `DataPlane::stop` switches receive and
+  transmit off, sets bus master disable and waits up to 80 milliseconds for the device to stop
+  mastering the bus, as FreeBSD's and Linux's `disable_pcie_master` do. It then returns the region
+  and the registers. Its error is `DeviceDidNotStop`, and the device keeps the region, leaked, when
+  it never stops. Dropping a data plane does the same. `region`, `device` and `device_mut` reach what it
+  owns. `flush::empty_descriptor_rings` borrows the region in place of a transmit ring address
+  and writes the dummy descriptor through it, so `FlushSupport` loses `write_transmit_descriptor`
+  and gains `barrier`. Provisional names.
 
 ## 0.1.0-pre.5
 

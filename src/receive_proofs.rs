@@ -21,7 +21,13 @@ struct ReceiveDevice {
 
 struct Region<'a>(&'a ReceiveDevice);
 
-impl DirectMemoryAccessRegion for Region<'_> {
+// SAFETY: no memory stands behind it and no device reads it; every read is the model checker's
+// choice and every write is dropped.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region<'_> {
+    fn bus_address(&self) -> u64 {
+        0x8000_0000
+    }
     fn read_u64(&self, offset: u64) -> u64 {
         if offset < layout::TRANSMIT_RING_OFFSET_BYTES && offset % 16 == 8 {
             let slot = ((offset - layout::RECEIVE_RING_OFFSET_BYTES) / 16) as u16;
@@ -59,6 +65,23 @@ impl Tails for DeviceTails<'_> {
     fn barrier(&mut self) {}
 }
 
+/// The four registers stopping the device touches: every read is zero, so the device reports no
+/// request pending and the data plane's drop at the end of the harness returns at once.
+impl Hardware for DeviceTails<'_> {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+    fn write(&mut self, _offset: u32, _value: u32) {}
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        0
+    }
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+    fn pci_vendor_id(&mut self) -> u16 {
+        VENDOR_INTEL
+    }
+    fn note(&mut self, _note: platform_controller_hub::sequence::BringUpObservation) {}
+}
+
 /// Falsification: replayable `falsifications/receive_proofs.a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for.patch`
 /// **Whatever the device writes and however small the caller's buffer, one `receive` reads frame
 /// bytes at most once, only from the buffer of the descriptor it consumed and only as many bytes
@@ -78,16 +101,12 @@ fn a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for() 
         buffer_reads: Cell::new(0),
         bytes_read: Cell::new(0),
     };
-    let mut data_plane = DataPlane::new(0x8000_0000);
+    let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
     let mut out = [0u8; 64];
     for _ in 0..2 {
         let reads_before = device.buffer_reads.get();
         let bytes_before = device.bytes_read.get();
-        let got = data_plane.receive(
-            &mut Region(&device),
-            &mut DeviceTails(&device),
-            &mut out[..room],
-        );
+        let got = data_plane.receive(&mut out[..room]);
         assert!(device.buffer_reads.get() - reads_before <= 1);
         match got {
             Some(n) => {

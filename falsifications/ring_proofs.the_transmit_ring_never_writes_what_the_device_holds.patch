@@ -10,13 +10,13 @@ frame.
 diff --git a/src/data_plane.rs b/src/data_plane.rs
 --- a/src/data_plane.rs
 +++ b/src/data_plane.rs
-@@ -209,9 +209,6 @@
+@@ -449,9 +449,6 @@
          }
-         self.reclaim(region);
+         self.reclaim();
          let next = (self.transmit_next + 1) % TRANSMIT_ENTRIES;
 -        if next == self.transmit_clean {
 -            return Err(TransmitError::Full);
 -        }
-         region.write_bytes(layout::transmit_buffer(self.transmit_next), frame);
-         let descriptor_offset = layout::transmit_descriptor(self.transmit_next);
-         region.write_u64(
+         let bus_address = self.bus_address;
+         let transmit_next = self.transmit_next;
+         let Owned { region, device } = self.owned_mut();

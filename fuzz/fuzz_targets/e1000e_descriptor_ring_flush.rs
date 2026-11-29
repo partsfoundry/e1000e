@@ -3,11 +3,11 @@
 //!
 //! The input sets the value of each register the flush reads, the two status words it reads (one
 //! before the dummy transmit and one after), whether the caller's transmit ring is the one the
-//! device holds, and the ring's address otherwise. The target keeps a log of everything the flush
+//! device holds and of this crate's length, and the ring's address otherwise. The target keeps a log of everything the flush
 //! did and holds it to the sequence's rules: nothing is sent unless the device asked for a flush
 //! and its transmit ring is the caller's; the one dummy descriptor goes to the device's tail,
-//! reduced into the ring, and the tail then moves by exactly one slot, inside the ring and after
-//! the descriptor was stored; the receive ring is flushed only when the device still asked after
+//! reduced into the ring, as the only two stores to the caller's region; and the tail then moves
+//! by exactly one slot, inside the ring and after the descriptor was stored and a barrier made; the receive ring is flushed only when the device still asked after
 //! the transmit flush, and receive is switched off again at the end; and the result names what
 //! happened.
 
@@ -29,7 +29,7 @@ use e1000e::registers::{
     TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
     TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
 };
-use e1000e::{Hardware, TRANSMIT_ENTRIES};
+use e1000e::{DirectMemoryAccessRegion, Hardware, TRANSMIT_ENTRIES, layout};
 use libfuzzer_sys::fuzz_target;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -42,7 +42,9 @@ const TRANSMIT_ENABLE: u32 = 1 << 1;
 #[derive(Debug, PartialEq)]
 enum Event {
     Write(u32, u32),
-    Descriptor(u16, [u64; 2]),
+    /// A store to the caller's region, at a byte offset from its base.
+    Store(u64, u64),
+    Barrier,
 }
 
 type Log = Rc<RefCell<Vec<Event>>>;
@@ -79,7 +81,7 @@ impl Hardware for Registers {
 }
 
 /// The configuration-space status word, which the input gives once before the dummy transmit and
-/// once after, and the transmit ring's memory.
+/// once after, and the barrier.
 struct Rings {
     statuses: [u16; 2],
     reads: usize,
@@ -93,12 +95,44 @@ impl FlushSupport for Rings {
         status
     }
 
-    fn write_transmit_descriptor(&mut self, index: u16, words: [u64; 2]) {
+    fn barrier(&mut self) {
+        self.log.borrow_mut().push(Event::Barrier);
+    }
+}
+
+/// The caller's region, whose transmit ring is at the input's address. Every store goes to the
+/// log, and one outside the transmit ring fails.
+struct Region {
+    bus_address: u64,
+    log: Log,
+}
+
+// SAFETY: no memory stands behind it and no device reads it; the target only logs the stores.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region {
+    fn bus_address(&self) -> u64 {
+        self.bus_address
+    }
+
+    fn read_u64(&self, _offset: u64) -> u64 {
+        panic!("the flush read the region");
+    }
+
+    fn write_u64(&mut self, offset: u64, value: u64) {
+        let ring = layout::TRANSMIT_RING_OFFSET_BYTES;
         assert!(
-            index < TRANSMIT_ENTRIES,
-            "a descriptor outside the ring was stored"
+            (ring..ring + u64::from(TRANSMIT_ENTRIES) * 16).contains(&offset),
+            "a store outside the transmit ring"
         );
-        self.log.borrow_mut().push(Event::Descriptor(index, words));
+        self.log.borrow_mut().push(Event::Store(offset, value));
+    }
+
+    fn read_bytes(&self, _offset: u64, _out: &mut [u8]) {
+        panic!("the flush read the region");
+    }
+
+    fn write_bytes(&mut self, _offset: u64, _source: &[u8]) {
+        panic!("the flush wrote frame bytes");
     }
 }
 
@@ -115,7 +149,7 @@ fuzz_target!(|input: &[u8]| {
     let [shape] = take::<1>(&mut data);
     let mut word = || u32::from_le_bytes(take::<4>(&mut data));
     let extended = word();
-    let length = word();
+    let mut length = word();
     let low = word();
     let high = word();
     let tail = word();
@@ -126,6 +160,11 @@ fuzz_target!(|input: &[u8]| {
     let second_status = u16::from_le_bytes(take::<2>(&mut data));
     let other_ring = u64::from_le_bytes(take::<8>(&mut data));
     let device_base = u64::from(low) + (u64::from(high) << 32);
+    // Half the inputs give the device a ring of this crate's length, the only one it flushes.
+    let ring_length = u32::from(TRANSMIT_ENTRIES) * 16;
+    if shape & 2 != 0 {
+        length = ring_length;
+    }
     // Half the inputs give the caller the ring the device holds, so the flush runs past the check.
     let transmit_ring = if shape & 1 != 0 {
         device_base
@@ -158,7 +197,11 @@ fuzz_target!(|input: &[u8]| {
         reads: 0,
         log: Rc::clone(&log),
     };
-    let result = empty_descriptor_rings(&mut registers, &mut rings, transmit_ring);
+    let mut region = Region {
+        bus_address: transmit_ring.wrapping_sub(layout::TRANSMIT_RING_OFFSET_BYTES),
+        log: Rc::clone(&log),
+    };
+    let result = empty_descriptor_rings(&mut registers, &mut rings, &mut region);
     let events = log.borrow();
 
     // The first thing the flush does, whatever else happens, is set the "disable fix" bit.
@@ -176,7 +219,7 @@ fuzz_target!(|input: &[u8]| {
         assert_eq!(events.len(), 1);
         return;
     }
-    if device_base != transmit_ring {
+    if device_base != transmit_ring || length != ring_length {
         assert_eq!(
             result,
             EmptiedRings::ForeignTransmitRing { base: device_base }
@@ -185,11 +228,11 @@ fuzz_target!(|input: &[u8]| {
         return;
     }
 
-    // One dummy descriptor at the device's tail reduced into the ring, stored before the tail
-    // moves, and the tail moves by exactly one slot and stays in the ring.
+    // One dummy descriptor at the device's tail reduced into the ring, stored and followed by a
+    // barrier before the tail moves, and the tail moves by exactly one slot and stays in the ring.
     let index = (tail % u32::from(TRANSMIT_ENTRIES)) as u16;
     let stored: Vec<usize> = (0..events.len())
-        .filter(|&at| matches!(events[at], Event::Descriptor(..)))
+        .filter(|&at| matches!(events[at], Event::Store(..)))
         .collect();
     let moved: Vec<usize> = (0..events.len())
         .filter(|&at| {
@@ -199,16 +242,19 @@ fuzz_target!(|input: &[u8]| {
             )
         })
         .collect();
-    assert_eq!(stored.len(), 1);
+    assert_eq!(stored.len(), 2);
     assert_eq!(moved.len(), 1);
-    assert!(stored[0] < moved[0]);
+    assert_eq!(stored[1], stored[0] + 1);
+    let descriptor = layout::transmit_descriptor(index);
     assert_eq!(
-        events[stored[0]],
-        Event::Descriptor(
-            index,
-            [transmit_ring, dummy_transmit_descriptor_command_word()]
-        )
+        events[stored[0]..stored[0] + 3],
+        [
+            Event::Store(descriptor, transmit_ring),
+            Event::Store(descriptor + 8, dummy_transmit_descriptor_command_word()),
+            Event::Barrier,
+        ]
     );
+    assert!(stored[0] + 2 < moved[0]);
     let new_tail = (u32::from(index) + 1) % u32::from(TRANSMIT_ENTRIES);
     assert_eq!(
         events[moved[0]],

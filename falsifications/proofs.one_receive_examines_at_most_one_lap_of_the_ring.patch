@@ -8,16 +8,16 @@ Expected to fail: the harness's `assert!` on the count of status words read, at 
 diff --git a/src/data_plane.rs b/src/data_plane.rs
 --- a/src/data_plane.rs
 +++ b/src/data_plane.rs
-@@ -154,7 +154,7 @@
-         tails: &mut impl Tails,
-         out: &mut [u8],
-     ) -> Option<usize> {
+@@ -392,7 +392,7 @@
+         let Some(Owned { region, device }) = &mut self.owned else {
+             unreachable!("taken only by stop and drop, which consume the data plane")
+         };
 -        for _ in 0..RECEIVE_ENTRIES {
 +        loop {
              let descriptor_offset = layout::receive_descriptor(self.receive_next);
              let word = region.read_u64(descriptor_offset + 8);
              let verdict = receive_verdict(word, out.len());
-@@ -194,7 +194,6 @@
+@@ -432,7 +432,6 @@
                  return got;
              }
          }

@@ -26,11 +26,13 @@
 use core::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
+use e1000e::Hardware;
+use e1000e::platform_controller_hub::sequence::BringUpObservation;
 use e1000e::{BUFFER_BYTES, DataPlane, DirectMemoryAccessRegion, RECEIVE_ENTRIES, Tails, layout};
 use libfuzzer_sys::fuzz_target;
 
 const ENTRIES: u16 = RECEIVE_ENTRIES;
-const PHYSICAL_ADDRESS: u64 = 0x1000_0000;
+const BUS_ADDRESS: u64 = 0x1000_0000;
 /// The most frames the device keeps waiting for a descriptor.
 const QUEUE_LIMIT: usize = 64;
 /// The largest buffer the caller offers, a little over one receive buffer.
@@ -144,7 +146,7 @@ impl Device {
     /// The receive descriptor and word `offset` names, if it names one exactly.
     fn descriptor(offset: u64) -> Option<(u16, usize)> {
         let ring = layout::RECEIVE_RING_OFFSET_BYTES;
-        if (ring..ring + u64::from(ENTRIES) * 16).contains(&offset) && offset % 8 == 0 {
+        if (ring..ring + u64::from(ENTRIES) * 16).contains(&offset) && offset.is_multiple_of(8) {
             Some((((offset - ring) / 16) as u16, ((offset % 16) / 8) as usize))
         } else {
             None
@@ -160,7 +162,14 @@ impl Device {
 
 struct Region<'a>(&'a Device);
 
-impl DirectMemoryAccessRegion for Region<'_> {
+// SAFETY: no memory stands behind it and no device reads it; the target models the device's
+// side in `Device` and checks every access.
+#[allow(unsafe_code)]
+unsafe impl DirectMemoryAccessRegion for Region<'_> {
+    fn bus_address(&self) -> u64 {
+        BUS_ADDRESS
+    }
+
     fn read_u64(&self, offset: u64) -> u64 {
         let Some((slot, 1)) = Device::descriptor(offset) else {
             panic!("a read of {offset:#x}, which is no receive status word");
@@ -254,6 +263,28 @@ impl Tails for DeviceTails<'_> {
     fn barrier(&mut self) {}
 }
 
+/// Stopping the device at the end: every register reads as zero, so the device has stopped
+/// mastering the bus at the first look.
+impl Hardware for DeviceTails<'_> {
+    fn read(&mut self, _offset: u32) -> u32 {
+        0
+    }
+
+    fn write(&mut self, _offset: u32, _value: u32) {}
+
+    fn read_flash_status(&mut self, _offset: u32) -> u16 {
+        panic!("the data plane read the flash status");
+    }
+
+    fn delay_microseconds(&mut self, _microseconds: u64) {}
+
+    fn pci_vendor_id(&mut self) -> u16 {
+        panic!("the data plane read the vendor id");
+    }
+
+    fn note(&mut self, _note: BringUpObservation) {}
+}
+
 /// Check one `receive` call's events and result against what its status reads said.
 fn check_receive(
     events: &[Event],
@@ -302,7 +333,7 @@ fn check_receive(
             events.next(),
             Some(Event::BufferPhysicalAddressWrite {
                 slot,
-                value: PHYSICAL_ADDRESS + layout::receive_buffer(slot),
+                value: BUS_ADDRESS + layout::receive_buffer(slot),
             }),
             "descriptor {slot} was not reposted with its own buffer"
         );
@@ -337,7 +368,7 @@ fn check_receive(
 /// below [`LENGTH_SPAN_BYTES`], so lengths near the frame and buffer limits come up often.
 fn status_word(bytes: [u8; 8]) -> u64 {
     let raw = u64::from_le_bytes(bytes);
-    (raw & !0xffff) | (raw & 0xffff) % LENGTH_SPAN_BYTES
+    (raw & !0xffff) | ((raw & 0xffff) % LENGTH_SPAN_BYTES)
 }
 
 fn take<const N: usize>(rest: &mut &[u8]) -> Option<[u8; N]> {
@@ -361,14 +392,11 @@ fuzz_target!(|data: &[u8]| {
         started: Cell::new(false),
         events: RefCell::new(Vec::new()),
     };
-    let mut data_plane = DataPlane::new(PHYSICAL_ADDRESS);
-    data_plane.start(&mut Region(&device), &mut DeviceTails(&device));
+    let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
+    data_plane.start();
     for slot in 0..ENTRIES {
         let words = &device.words[usize::from(slot)];
-        assert_eq!(
-            words[0].get(),
-            PHYSICAL_ADDRESS + layout::receive_buffer(slot)
-        );
+        assert_eq!(words[0].get(), BUS_ADDRESS + layout::receive_buffer(slot));
         assert_eq!(words[1].get(), 0);
     }
     assert_eq!(device.tail.get(), ENTRIES - 1);
@@ -408,11 +436,7 @@ fuzz_target!(|data: &[u8]| {
                 let dropped_before = data_plane.dropped();
                 let dropped_for_room_before = data_plane.dropped_for_lack_of_room();
                 device.events.borrow_mut().clear();
-                let got = data_plane.receive(
-                    &mut Region(&device),
-                    &mut DeviceTails(&device),
-                    &mut out[..room],
-                );
+                let got = data_plane.receive(&mut out[..room]);
                 let events = device.events.borrow().clone();
                 check_receive(
                     &events,

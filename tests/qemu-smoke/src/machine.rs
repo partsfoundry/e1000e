@@ -145,7 +145,7 @@ impl Registers {
     }
 
     /// One volatile 32-bit load of the register at `offset`.
-    pub fn read(&self, offset: u64) -> u32 {
+    pub fn read(&self, offset: u32) -> u32 {
         assert!(offset < 128 * 1024 && offset.is_multiple_of(4));
         // SAFETY: BAR0 is 128 KiB of the controller's registers, identity-mapped by the boot
         // stub; the assertion keeps the access inside it and aligned.
@@ -153,7 +153,7 @@ impl Registers {
     }
 
     /// One volatile 32-bit store to the register at `offset`.
-    pub fn write(&self, offset: u64, value: u32) {
+    pub fn write(&self, offset: u32, value: u32) {
         assert!(offset < 128 * 1024 && offset.is_multiple_of(4));
         // SAFETY: as in `read`.
         unsafe { core::ptr::write_volatile((self.base + offset as usize) as *mut u32, value) };

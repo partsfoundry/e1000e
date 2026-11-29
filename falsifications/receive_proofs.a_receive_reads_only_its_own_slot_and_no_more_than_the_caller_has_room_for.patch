@@ -10,8 +10,8 @@ Expected to fail: the harness's `assert!(offset == layout::receive_buffer(slot))
 diff --git a/src/data_plane.rs b/src/data_plane.rs
 --- a/src/data_plane.rs
 +++ b/src/data_plane.rs
-@@ -166,7 +166,7 @@
-             tails.barrier();
+@@ -404,7 +404,7 @@
+             device.barrier();
              let got = match verdict {
                  ReceiveVerdict::Frame(n) => {
 -                    region.read_bytes(layout::receive_buffer(self.receive_next), &mut out[..n]);

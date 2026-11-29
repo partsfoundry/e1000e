@@ -1140,27 +1140,27 @@ const _: () = assert!(
 /// caller's and are marked where they go.
 ///
 /// ```no_run
-/// use e1000e::Hardware;
 /// use e1000e::platform_controller_hub::flush::{self, FlushSupport};
 /// use e1000e::platform_controller_hub::sequence::{self, Error};
+/// use e1000e::{DirectMemoryAccessRegion, Hardware};
 ///
-/// /// `rings` reaches the caller's transmit ring, whose bus address is `transmit_ring_base`.
+/// /// `region` is the DMA region the rings were programmed from, before a `DataPlane` owns it.
 /// fn bring_up(
 ///     hardware: &mut impl Hardware,
 ///     rings: &mut impl FlushSupport,
-///     transmit_ring_base: u64,
+///     region: &mut impl DirectMemoryAccessRegion,
 /// ) -> Result<u32, Error> {
 ///     // At attach: reach the PHY, and learn which one it is.
 ///     let identifier = sequence::initialize_physical_layer_device_workarounds(hardware)?;
 ///     // Before any reset: empty the rings if the device asks, or the reset may hang it.
-///     let _ = flush::empty_descriptor_rings(hardware, rings, transmit_ring_base);
+///     let _ = flush::empty_descriptor_rings(hardware, rings, region);
 ///     sequence::global_reset(hardware, 1000)?;
 ///     // Here: mask interrupts, tell firmware a driver has the device, read the station address
 ///     // and clear the multicast table.
 ///     sequence::initialize_hardware(hardware, sequence::AdvertisedSpeeds::Every)?;
 ///     // Here: program the rings and enable receive and transmit.
 ///     sequence::transmit_errata(hardware);
-///     // Then `DataPlane::start`, and `e1000e::is_link_up` says when the link is up.
+///     // Then `DataPlane::new` takes the region, `start` posts the buffers and `is_link_up` waits.
 ///     Ok(identifier)
 /// }
 /// ```
