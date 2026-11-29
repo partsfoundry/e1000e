@@ -1,4 +1,0 @@
-src/data_plane.rs:215:24: replace | with & in stop_direct_memory_access
-src/platform_controller_hub/flush.rs:161:58: replace % with / in empty_descriptor_rings
-src/data_plane.rs:215:24: replace | with ^ in stop_direct_memory_access
-src/platform_controller_hub/flush.rs:161:58: replace % with + in empty_descriptor_rings
