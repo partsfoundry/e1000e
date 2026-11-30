@@ -20,9 +20,9 @@ pub const DESCRIPTOR_RING_FLUSH_REQUIRED: u16 = 1 << 8;
 #[doc(alias = "E1000_FEXTNVM11_DISABLE_MULR_FIX")]
 pub const FUTURE_EXTENDED_NON_VOLATILE_MEMORY_11_DISABLE_MULR_FIX: u32 = 1 << 13;
 /// The length in bytes of this crate's transmit ring, as `TDLEN` holds it: 16 bytes a descriptor.
-const TRANSMIT_RING_LENGTH_BYTES: u32 = crate::TRANSMIT_ENTRIES as u32 * 16;
+pub(crate) const TRANSMIT_RING_LENGTH_BYTES: u32 = crate::TRANSMIT_ENTRIES as u32 * 16;
 /// The length in bytes of this crate's receive ring, as `RDLEN` holds it: 16 bytes a descriptor.
-const RECEIVE_RING_LENGTH_BYTES: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
+pub(crate) const RECEIVE_RING_LENGTH_BYTES: u32 = crate::RECEIVE_ENTRIES as u32 * 16;
 /// The dummy transmit's length: FreeBSD sends 512 bytes of the ring itself.
 pub(crate) const TRANSMIT_DUMMY_LENGTH_BYTES: u16 = 512;
 

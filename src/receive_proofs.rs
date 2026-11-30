@@ -17,6 +17,9 @@ struct ReceiveDevice {
     /// Buffer reads so far, and the bytes they covered.
     buffer_reads: Cell<u32>,
     bytes_read: Cell<usize>,
+    /// `DataPlane::start` has finished: it wrote `RCTL` last. Its receive tail write, which hands
+    /// the device the ring, comes before that and is not a consumed descriptor.
+    started: Cell<bool>,
 }
 
 struct Region<'a>(&'a ReceiveDevice);
@@ -56,6 +59,9 @@ struct DeviceTails<'a>(&'a ReceiveDevice);
 
 impl Tails for DeviceTails<'_> {
     fn set_receive_tail(&mut self, value: u32) {
+        if !self.0.started.get() {
+            return;
+        }
         // The tail names the descriptor just consumed, which is the one whose status was read.
         assert!(Some(value as u16) == self.0.last_status_slot.get());
         assert!(value as u16 == self.0.consumed.get() % RECEIVE_ENTRIES);
@@ -71,7 +77,11 @@ impl Hardware for DeviceTails<'_> {
     fn read(&mut self, _offset: u32) -> u32 {
         0
     }
-    fn write(&mut self, _offset: u32, _value: u32) {}
+    fn write(&mut self, offset: u32, _value: u32) {
+        if offset == registers::RECEIVE_CONTROL_REGISTER {
+            self.0.started.set(true);
+        }
+    }
     fn read_flash_status(&mut self, _offset: u32) -> u16 {
         0
     }
@@ -100,8 +110,10 @@ fn a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for() 
         last_status_slot: Cell::new(None),
         buffer_reads: Cell::new(0),
         bytes_read: Cell::new(0),
+        started: Cell::new(false),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
+    assert!(data_plane.start().is_ok());
     let mut out = [0u8; 64];
     for _ in 0..2 {
         let reads_before = device.buffer_reads.get();

@@ -11,9 +11,11 @@
 # Census of the last full run: 836 mutants, of which 742 were caught, 27 did not build and 67
 # survived. Each of the 67 survivors falls under one line below.
 
-src/control_registers.rs:93 # RCTL's enable, broadcast and strip-CRC bits share no bit (asserted beside it)
-src/control_registers.rs:117 # TCTL's enable, pad, collision threshold and distance fields share no bit (asserted beside it)
-src/control_registers.rs:131 # TIPG's three gap fields share no bit (asserted beside it)
+src/control_registers.rs:95 # RCTL's broadcast and strip-CRC bits share no bit (asserted beside it)
+src/control_registers.rs:121 # TCTL's pad, collision threshold and distance fields share no bit (asserted beside it)
+src/control_registers.rs:135 # TIPG's three gap fields share no bit (asserted beside it)
+src/data_plane.rs:476 # start refused a device with RCTL.EN set, so the bit is clear here and | and ^ set it alike
+src/data_plane.rs:480 # start refused a device with TCTL.EN set, so the bit is clear here and | and ^ set it alike
 src/descriptor.rs:37 # 1 >> 0 and 1 << 0 are both 1
 src/descriptor.rs:49 # the five frame error bits are distinct single bits (asserted beside them)
 src/descriptor.rs:55 # the three transmit command bits are distinct single bits (asserted beside them)

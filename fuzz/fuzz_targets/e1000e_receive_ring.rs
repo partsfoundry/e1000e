@@ -393,7 +393,7 @@ fuzz_target!(|data: &[u8]| {
         events: RefCell::new(Vec::new()),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
-    data_plane.start();
+    data_plane.start().expect("a device with every register at zero starts");
     for slot in 0..ENTRIES {
         let words = &device.words[usize::from(slot)];
         assert_eq!(words[0].get(), BUS_ADDRESS + layout::receive_buffer(slot));

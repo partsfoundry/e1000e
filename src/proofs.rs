@@ -119,6 +119,7 @@ fn one_receive_examines_at_most_one_lap_of_the_ring() {
         status_reads: core::cell::Cell::new(0),
     };
     let mut data_plane = DataPlane::new(region, AnyTails);
+    assert!(data_plane.start().is_ok());
     let mut out = [0u8; 64];
     let _ = data_plane.receive(&mut out);
     assert!(data_plane.region().status_reads.get() <= u32::from(RECEIVE_ENTRIES));

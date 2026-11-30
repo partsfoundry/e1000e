@@ -146,7 +146,7 @@ fn the_transmit_ring_never_writes_what_the_device_holds() {
         completed: Cell::new(0),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
-    data_plane.start();
+    assert!(data_plane.start().is_ok());
     let frame = [0u8; 64];
     let mut outstanding: u16 = 0;
     for _ in 0..STEPS {
@@ -160,6 +160,7 @@ fn the_transmit_ring_never_writes_what_the_device_holds() {
             Ok(()) => outstanding += 1,
             Err(TransmitError::Full) => assert!(device.held() == ENTRIES - 1),
             Err(TransmitError::BadLength) => panic!("a frame of 1 to 64 bytes was refused"),
+            Err(TransmitError::NotStarted) => panic!("a started data plane refused as not started"),
         }
         assert!(device.held() == outstanding);
         assert!(outstanding < ENTRIES);

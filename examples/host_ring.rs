@@ -102,7 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             as usize
     ]));
     let mut data_plane = DataPlane::new(Region(Rc::clone(&memory)), Registers::default());
-    data_plane.start();
+    data_plane.start()?;
     assert_eq!(data_plane.device().receive, u32::from(RECEIVE_ENTRIES - 1));
 
     // The device receives a 60-byte frame into descriptor 0: it reads the buffer address the

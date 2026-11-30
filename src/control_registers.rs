@@ -74,23 +74,25 @@ const RECEIVE_CONTROL_ACCEPT_BROADCAST: u32 = 1 << 15;
 /// `RCTL`: strip the cyclic redundancy check (CRC) (`E1000_RCTL_SECRC`).
 const RECEIVE_CONTROL_STRIP_CRC: u32 = 1 << 26;
 
-// The three share no bit, so | and ^ compose the word identically; the compiler checks that here,
-// so receive_control_register_value's OR-to-XOR swaps are equivalent mutants.
+// The two share no bit, so | and ^ compose the word identically; the compiler checks that here,
+// so receive_control_register_value's OR-to-XOR swap is an equivalent mutant.
 #[allow(clippy::eq_op, clippy::assertions_on_constants)] // the lint folds the constant comparison; it is the argument
 const _: () = assert!(
-    RECEIVE_CONTROL_ENABLE ^ RECEIVE_CONTROL_ACCEPT_BROADCAST ^ RECEIVE_CONTROL_STRIP_CRC
-        == RECEIVE_CONTROL_ENABLE | RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
+    RECEIVE_CONTROL_ACCEPT_BROADCAST ^ RECEIVE_CONTROL_STRIP_CRC
+        == RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
 );
 
-/// **Receive Control** (`E1000_RCTL`, Linux's `regs.h`) as the kernel half programs it: enabled,
-/// broadcast accepted (DHCP's offer is broadcast), 2048-byte buffers (size field zero), the CRC
-/// stripped. **Not** promiscuous: unicast is filtered to receive-address entry 0, which a stack half
-/// that maps only the queue pages cannot write.
+/// **Receive Control** (`E1000_RCTL`, Linux's `regs.h`) as the caller programs it before the data
+/// plane starts: broadcast accepted (DHCP's offer is broadcast), 2048-byte buffers (size field
+/// zero), the CRC stripped. **Not** promiscuous: unicast is filtered to receive-address entry 0,
+/// which a stack half that maps only the queue pages cannot write. Receive stays disabled:
+/// [`crate::DataPlane::start`] sets the enable bit once it has pointed the ring at its region, and
+/// refuses a device whose receive is already enabled.
 #[doc(alias = "receive control")]
 #[doc(alias = "rctl")]
 #[doc(alias = "E1000_RCTL")]
 pub const fn receive_control_register_value() -> u32 {
-    RECEIVE_CONTROL_ENABLE | RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
+    RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
 }
 
 /// `TCTL`: transmit enable (Linux's `regs.h`).
@@ -99,22 +101,24 @@ pub(crate) const TRANSMIT_CONTROL_ENABLE: u32 = 1 << 1;
 /// `TCTL`: pad short frames (`E1000_TCTL_PSP`).
 const TRANSMIT_CONTROL_PAD_SHORT_PACKETS: u32 = 1 << 3;
 
-// The four operands share no bit, so | and ^ compose the word identically; the compiler checks
+// The three operands share no bit, so | and ^ compose the word identically; the compiler checks
 // that here, so transmit_control_register_value's OR-to-XOR swaps are equivalent mutants.
 #[allow(clippy::eq_op, clippy::assertions_on_constants)] // the lint folds the constant comparison; it is the argument
 const _: () = assert!(
-    TRANSMIT_CONTROL_ENABLE ^ TRANSMIT_CONTROL_PAD_SHORT_PACKETS ^ (15 << 4) ^ (63 << 12)
-        == TRANSMIT_CONTROL_ENABLE | TRANSMIT_CONTROL_PAD_SHORT_PACKETS | (15 << 4) | (63 << 12)
+    TRANSMIT_CONTROL_PAD_SHORT_PACKETS ^ (15 << 4) ^ (63 << 12)
+        == TRANSMIT_CONTROL_PAD_SHORT_PACKETS | (15 << 4) | (63 << 12)
 );
 
-/// **Transmit Control** (`E1000_TCTL`, Linux's `regs.h`) as the kernel half programs it: enabled, short
-/// frames padded, collision threshold 15 and distance 63 (Linux's `E1000_COLLISION_THRESHOLD` and
-/// `E1000_COLLISION_DISTANCE`, `defines.h`).
+/// **Transmit Control** (`E1000_TCTL`, Linux's `regs.h`) as the caller programs it before the data
+/// plane starts: short frames padded, collision threshold 15 and distance 63 (Linux's
+/// `E1000_COLLISION_THRESHOLD` and `E1000_COLLISION_DISTANCE`, `defines.h`). Transmit stays
+/// disabled: [`crate::DataPlane::start`] sets the enable bit once it has pointed the ring at its
+/// region, and refuses a device whose transmit is already enabled.
 #[doc(alias = "transmit control")]
 #[doc(alias = "tctl")]
 #[doc(alias = "E1000_TCTL")]
 pub const fn transmit_control_register_value() -> u32 {
-    TRANSMIT_CONTROL_ENABLE | TRANSMIT_CONTROL_PAD_SHORT_PACKETS | 15 << 4 | 63 << 12
+    TRANSMIT_CONTROL_PAD_SHORT_PACKETS | 15 << 4 | 63 << 12
 }
 
 // The three field values share no bit, so | and ^ compose the word identically; the compiler
