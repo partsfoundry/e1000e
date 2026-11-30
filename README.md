@@ -43,7 +43,10 @@ assert_eq!(receive_verdict(word(0xffff, done), 1518), ReceiveVerdict::Drop);
 
 For the rings, implement `DirectMemoryAccessRegion` over the DMA memory, and `Tails` and
 `Hardware` over the registers. Hand both to `DataPlane::new`, which owns them, then drive it with
-`start`, `receive` and `transmit`. `DirectMemoryAccessRegion` is an `unsafe trait`, and its
+`start`, `receive` and `transmit`. `start` programs both rings' base, length, head and tail
+registers from the region's own bus address, then enables receive and transmit. The device learns
+where the rings are only from the region. `start` refuses a device whose receive or transmit is
+already enabled. `DirectMemoryAccessRegion` is an `unsafe trait`, and its
 implementation makes four promises. The bus address it reports is where the device sees the
 memory, the memory is valid for the region's length, nothing else reaches it, and it stays mapped
 while the value lives. That `unsafe impl` is the only `unsafe` a caller writes; every function in

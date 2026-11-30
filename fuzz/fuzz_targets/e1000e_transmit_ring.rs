@@ -187,7 +187,7 @@ fuzz_target!(|data: &[u8]| {
         writable: Cell::new(None),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
-    data_plane.start();
+    data_plane.start().expect("a device with every register at zero starts");
     device.started.set(true);
 
     let mut next_slot: u16 = 0;

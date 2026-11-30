@@ -1136,15 +1136,15 @@ const _: () = assert!(
 /// # Examples
 ///
 /// The bring-up order for an I219, as `docs/bring-up.md` lists it. The 82574L steps between the
-/// passes (the interrupt mask, the ring registers, the receive and transmit controls) are the
-/// caller's and are marked where they go.
+/// passes (the interrupt mask, the receive and transmit controls) are the caller's and are marked
+/// where they go. The ring registers are the data plane's: [`crate::DataPlane::start`] writes them.
 ///
 /// ```no_run
 /// use e1000e::platform_controller_hub::flush::{self, FlushSupport};
 /// use e1000e::platform_controller_hub::sequence::{self, Error};
 /// use e1000e::{DirectMemoryAccessRegion, Hardware};
 ///
-/// /// `region` is the DMA region the rings were programmed from, before a `DataPlane` owns it.
+/// /// `region`: the DMA region an earlier data plane programmed, before a new `DataPlane` owns it.
 /// fn bring_up(
 ///     hardware: &mut impl Hardware,
 ///     rings: &mut impl FlushSupport,
@@ -1158,9 +1158,9 @@ const _: () = assert!(
 ///     // Here: mask interrupts, tell firmware a driver has the device, read the station address
 ///     // and clear the multicast table.
 ///     sequence::initialize_hardware(hardware, sequence::AdvertisedSpeeds::Every)?;
-///     // Here: program the rings and enable receive and transmit.
+///     // Here: the receive and transmit controls, still disabled. Then `DataPlane::new` and
+///     // `start`, which programs the rings and enables both; `is_link_up` waits after this.
 ///     sequence::transmit_errata(hardware);
-///     // Then `DataPlane::new` takes the region, `start` posts the buffers and `is_link_up` waits.
 ///     Ok(identifier)
 /// }
 /// ```

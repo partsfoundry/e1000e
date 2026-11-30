@@ -1,6 +1,7 @@
 //! The crate's host tests.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::vec;
 use std::vec::Vec;
@@ -11,7 +12,8 @@ const BUS_ADDRESS: u64 = 0x8000_0000;
 
 /// A simulated 82574L: the region as bytes, the tails as the driver wrote them, a device side
 /// that consumes posted receive descriptors and completed transmit ones the way the hardware does
-/// (head chases tail), and the four registers stopping the device's DMA touches.
+/// (head chases tail), the ring registers starting the data plane writes, and the four registers
+/// stopping the device's DMA touches.
 ///
 /// The data plane owns its region and its registers, so the test keeps the device behind an
 /// `Rc` and hands the data plane a [`Region`] and a [`Registers`] that reach it, the way the
@@ -45,7 +47,29 @@ struct SimulatedDevice {
     /// Set by the region's drop, with whether the device could still master the bus then.
     region_released: bool,
     released_while_mastering: bool,
+    /// The ring base, length, head and tail registers as last written through [`Hardware`].
+    ring_registers: BTreeMap<u32, u32>,
+    /// Every register write and barrier, in order: a register write as its offset and value, a
+    /// barrier as [`BARRIER`], and each tail write through [`Tails`] as that tail's register.
+    log: Vec<(u32, u32)>,
 }
+
+/// A barrier, in [`SimulatedDevice::log`].
+const BARRIER: (u32, u32) = (u32::MAX, 0);
+
+/// The registers [`DataPlane::start`] programs for each ring, in [`SimulatedDevice::ring_registers`].
+const RING_REGISTERS: [u32; 10] = [
+    registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+    registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+    registers::RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+    registers::RECEIVE_DESCRIPTOR_HEAD_REGISTER,
+    registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER,
+    registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+    registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+    registers::TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+    registers::TRANSMIT_DESCRIPTOR_HEAD_REGISTER,
+    registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
+];
 
 impl SimulatedDevice {
     fn new() -> Rc<RefCell<SimulatedDevice>> {
@@ -71,6 +95,8 @@ impl SimulatedDevice {
             delays: 0,
             region_released: false,
             released_while_mastering: false,
+            ring_registers: BTreeMap::new(),
+            log: Vec::new(),
         }))
     }
     fn read_u64(&self, offset: u64) -> u64 {
@@ -89,6 +115,31 @@ impl SimulatedDevice {
         let o = offset as usize;
         self.memory[o..o + source.len()].copy_from_slice(source);
     }
+    /// The ring base the device holds in the register pair at `low` and `high`.
+    fn ring_base(&self, low: u32, high: u32) -> u64 {
+        let register = |offset| u64::from(self.ring_registers.get(&offset).copied().unwrap_or(0));
+        register(low) | register(high) << 32
+    }
+    /// The device walks a ring only when its base and length are the region's ring, as the data
+    /// plane's start programs them.
+    fn assert_rings_are_the_regions(&self) {
+        assert_eq!(
+            self.ring_base(
+                registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+                registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER
+            ),
+            self.bus_address + layout::RECEIVE_RING_OFFSET_BYTES,
+            "the device's receive ring is not the region's"
+        );
+        assert_eq!(
+            self.ring_base(
+                registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+                registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER
+            ),
+            self.bus_address + layout::TRANSMIT_RING_OFFSET_BYTES,
+            "the device's transmit ring is not the region's"
+        );
+    }
     /// The device's bus mastering has stopped: disabled, and no request pending.
     fn is_stopped(&self) -> bool {
         self.device_control & platform_controller_hub::reset::CTRL_GIO_MASTER_DISABLE != 0
@@ -97,6 +148,12 @@ impl SimulatedDevice {
     /// The device receives `frame` off the wire with `status` and `errors`, if it owns a
     /// descriptor; false when the ring is full (head has caught the tail).
     fn deliver(&mut self, frame: &[u8], length: u16, status: u8, errors: u8) -> bool {
+        self.assert_rings_are_the_regions();
+        assert_ne!(
+            self.receive_control & control_registers::RECEIVE_CONTROL_ENABLE,
+            0,
+            "a frame arrived with receive disabled"
+        );
         if u32::from(self.receive_head) == self.receive_tail {
             return false;
         }
@@ -124,6 +181,12 @@ impl SimulatedDevice {
     }
     /// The device sends the descriptor at its head and writes `DD` back.
     fn send_one(&mut self) {
+        self.assert_rings_are_the_regions();
+        assert_ne!(
+            self.transmit_control & control_registers::TRANSMIT_CONTROL_ENABLE,
+            0,
+            "a frame was sent with transmit disabled"
+        );
         let d = layout::transmit_descriptor(self.transmit_head);
         let buffer_bus_address = self.read_u64(d);
         let word = self.read_u64(d + 8);
@@ -189,6 +252,9 @@ struct Registers(Rc<RefCell<SimulatedDevice>>);
 impl Tails for Registers {
     fn set_receive_tail(&mut self, value: u32) {
         let mut device = self.0.borrow_mut();
+        device
+            .log
+            .push((registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER, value));
         device.receive_tail_stores += 1;
         if device.hold_receive_tail {
             device.held_receive_tail = Some(value);
@@ -197,10 +263,16 @@ impl Tails for Registers {
         }
     }
     fn set_transmit_tail(&mut self, value: u32) {
-        self.0.borrow_mut().transmit_tail = value;
+        let mut device = self.0.borrow_mut();
+        device
+            .log
+            .push((registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER, value));
+        device.transmit_tail = value;
     }
     fn barrier(&mut self) {
-        self.0.borrow_mut().barriers += 1;
+        let mut device = self.0.borrow_mut();
+        device.log.push(BARRIER);
+        device.barriers += 1;
     }
 }
 
@@ -225,16 +297,28 @@ impl Hardware for Registers {
                     _ => platform_controller_hub::reset::STATUS_GIO_MASTER_ENABLE,
                 }
             }
+            _ if RING_REGISTERS.contains(&offset) => {
+                device.ring_registers.get(&offset).copied().unwrap_or(0)
+            }
             _ => panic!("the data plane read {offset:#x}"),
         }
     }
     fn write(&mut self, offset: u32, value: u32) {
         let mut device = self.0.borrow_mut();
+        device.log.push((offset, value));
         match offset {
             registers::RECEIVE_CONTROL_REGISTER => device.receive_control = value,
             registers::TRANSMIT_CONTROL_REGISTER => device.transmit_control = value,
             registers::DEVICE_CONTROL_REGISTER => device.device_control = value,
+            registers::RECEIVE_DESCRIPTOR_HEAD_REGISTER => device.receive_head = value as u16,
+            registers::TRANSMIT_DESCRIPTOR_HEAD_REGISTER => device.transmit_head = value as u16,
+            registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER => device.receive_tail = value,
+            registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER => device.transmit_tail = value,
+            _ if RING_REGISTERS.contains(&offset) => {}
             _ => panic!("the data plane wrote {offset:#x}"),
+        }
+        if RING_REGISTERS.contains(&offset) {
+            device.ring_registers.insert(offset, value);
         }
     }
     fn read_flash_status(&mut self, _: u32) -> u16 {
@@ -259,7 +343,7 @@ fn data_plane_over(simulator: &Rc<RefCell<SimulatedDevice>>) -> SimulatedDataPla
 fn started() -> (Rc<RefCell<SimulatedDevice>>, SimulatedDataPlane) {
     let simulator = SimulatedDevice::new();
     let mut data_plane = data_plane_over(&simulator);
-    data_plane.start();
+    data_plane.start().unwrap();
     (simulator, data_plane)
 }
 
@@ -586,7 +670,11 @@ fn the_claimed_ids_are_intel_and_qemus_is_among_them() {
 
 #[test]
 fn the_control_words_carry_the_bits_the_device_needs() {
-    assert_ne!(receive_control_register_value() & 0x2, 0, "RCTL.EN");
+    assert_eq!(
+        receive_control_register_value() & 0x2,
+        0,
+        "RCTL.EN, which the data plane sets"
+    );
     assert_ne!(
         receive_control_register_value() & 0x8000,
         0,
@@ -602,16 +690,20 @@ fn the_control_words_carry_the_bits_the_device_needs() {
         0,
         "2048-byte buffers"
     );
-    assert_ne!(transmit_control_register_value() & 0x2, 0, "TCTL.EN");
+    assert_eq!(
+        transmit_control_register_value() & 0x2,
+        0,
+        "TCTL.EN, which the data plane sets"
+    );
 }
 
 /// The three control words as whole values, so a field that lands at the wrong shift is caught
-/// as well as a missing enable bit. `TCTL`: `EN`, `PSP`, `CT` 15 at bit 4, `COLD` 63 at bit 12. `TIPG`:
+/// as well as a stray enable bit. `TCTL`: `PSP`, `CT` 15 at bit 4, `COLD` 63 at bit 12. `TIPG`:
 /// `IPGT` 8, `IPGR1` 8 at bit 10, `IPGR2` 6 at bit 20 (Linux's `DEFAULT_82543_TIPG_*`).
 #[test]
 fn the_control_words_are_linuxs_values_exactly() {
-    assert_eq!(receive_control_register_value(), 0x0400_8002);
-    assert_eq!(transmit_control_register_value(), 0x0003_f0fa);
+    assert_eq!(receive_control_register_value(), 0x0400_8000);
+    assert_eq!(transmit_control_register_value(), 0x0003_f0f8);
     assert_eq!(
         transmit_control_register_value() >> 4 & 0xff,
         15,
@@ -818,6 +910,18 @@ fn transmit_errors_say_which_limit_was_hit() {
         TransmitError::Full.to_string(),
         "every transmit descriptor still belongs to the device"
     );
+    assert_eq!(
+        TransmitError::NotStarted.to_string(),
+        "the data plane has not started"
+    );
+    assert_eq!(
+        StartError::DeviceRunning.to_string(),
+        "receive or transmit was already enabled"
+    );
+    assert_eq!(
+        StartError::BusMasteringDisabled.to_string(),
+        "bus mastering is disabled, and the device needs a reset"
+    );
 }
 
 #[test]
@@ -988,8 +1092,10 @@ fn the_link_is_up_exactly_when_device_status_says_so() {
 /// The registers as a running device holds them: both enables set among other bits.
 fn running(simulator: &Rc<RefCell<SimulatedDevice>>) {
     let mut device = simulator.borrow_mut();
-    device.receive_control = receive_control_register_value();
-    device.transmit_control = transmit_control_register_value();
+    device.receive_control =
+        receive_control_register_value() | control_registers::RECEIVE_CONTROL_ENABLE;
+    device.transmit_control =
+        transmit_control_register_value() | control_registers::TRANSMIT_CONTROL_ENABLE;
     device.device_control = DEVICE_CONTROL_SET_LINK_UP;
 }
 
@@ -1125,4 +1231,211 @@ fn the_accessors_reach_the_region_and_the_registers() {
     data_plane.device_mut().set_transmit_tail(3);
     assert_eq!(simulator.borrow().transmit_tail, 3);
     assert!(Rc::ptr_eq(&data_plane.device().0, &simulator));
+}
+
+/// A bus address with both halves non-zero, so a ring base written with its halves swapped, shifted
+/// the wrong way or truncated is caught.
+const HIGH_BUS_ADDRESS: u64 = 0x0000_0012_3456_7000;
+
+/// `start` points both rings at the region: base from the region's own bus address, length of the
+/// crate's ring, head and transmit tail at zero, the receive tail on the last slot. It then sets
+/// both enables and keeps every other bit of the two controls as the caller programmed them.
+#[test]
+fn start_programs_both_rings_from_the_regions_bus_address_and_then_enables_them() {
+    let simulator = SimulatedDevice::new();
+    {
+        let mut device = simulator.borrow_mut();
+        device.bus_address = HIGH_BUS_ADDRESS;
+        device.receive_control = receive_control_register_value();
+        device.transmit_control = transmit_control_register_value();
+        device.receive_head = 5;
+        device.transmit_head = 7;
+    }
+    let mut data_plane = data_plane_over(&simulator);
+    assert_eq!(data_plane.start(), Ok(()));
+    let device = simulator.borrow();
+    let receive_ring = HIGH_BUS_ADDRESS + layout::RECEIVE_RING_OFFSET_BYTES;
+    let transmit_ring = HIGH_BUS_ADDRESS + layout::TRANSMIT_RING_OFFSET_BYTES;
+    let expected: BTreeMap<u32, u32> = [
+        (
+            registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+            receive_ring as u32,
+        ),
+        (
+            registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+            (receive_ring >> 32) as u32,
+        ),
+        (
+            registers::RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+            u32::from(RECEIVE_ENTRIES) * 16,
+        ),
+        (registers::RECEIVE_DESCRIPTOR_HEAD_REGISTER, 0),
+        (registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER, 0),
+        (
+            registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+            transmit_ring as u32,
+        ),
+        (
+            registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+            (transmit_ring >> 32) as u32,
+        ),
+        (
+            registers::TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+            u32::from(TRANSMIT_ENTRIES) * 16,
+        ),
+        (registers::TRANSMIT_DESCRIPTOR_HEAD_REGISTER, 0),
+        (registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER, 0),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(device.ring_registers, expected);
+    device.assert_rings_are_the_regions();
+    assert_eq!((device.receive_head, device.transmit_head), (0, 0));
+    assert_eq!(device.receive_tail, u32::from(RECEIVE_ENTRIES - 1));
+    assert_eq!(device.transmit_tail, 0);
+    assert_eq!(
+        device.receive_control,
+        receive_control_register_value() | control_registers::RECEIVE_CONTROL_ENABLE
+    );
+    assert_eq!(
+        device.transmit_control,
+        transmit_control_register_value() | control_registers::TRANSMIT_CONTROL_ENABLE
+    );
+    assert_eq!(
+        device.device_control, 0,
+        "start wrote the device control register"
+    );
+}
+
+/// The order `start` keeps: every descriptor written and a barrier before any ring register, the
+/// receive tail after the ring registers, and the two enables last, so the device never walks a
+/// ring before its base, length, head and tail are the region's.
+#[test]
+fn start_enables_receive_and_transmit_only_after_the_rings_are_programmed() {
+    let (simulator, _data_plane) = started();
+    let device = simulator.borrow();
+    let log = &device.log;
+    let position = |entry: (u32, u32)| log.iter().position(|&e| e == entry).unwrap();
+    let first_ring_write = log
+        .iter()
+        .position(|(offset, _)| RING_REGISTERS.contains(offset))
+        .unwrap();
+    let last_ring_write = log
+        .iter()
+        .rposition(|(offset, _)| RING_REGISTERS.contains(offset))
+        .unwrap();
+    assert_eq!(
+        log.first(),
+        Some(&BARRIER),
+        "no barrier before the registers"
+    );
+    assert!(position(BARRIER) < first_ring_write);
+    assert_eq!(
+        log[last_ring_write],
+        (
+            registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER,
+            u32::from(RECEIVE_ENTRIES - 1)
+        ),
+        "the receive tail moves after the ring registers"
+    );
+    assert_eq!(
+        &log[last_ring_write + 1..],
+        &[
+            (
+                registers::RECEIVE_CONTROL_REGISTER,
+                control_registers::RECEIVE_CONTROL_ENABLE
+            ),
+            (
+                registers::TRANSMIT_CONTROL_REGISTER,
+                control_registers::TRANSMIT_CONTROL_ENABLE
+            ),
+        ]
+    );
+}
+
+/// What a data plane that never started does: nothing. Receive delivers nothing, transmit refuses,
+/// and neither touches the region or the registers.
+fn assert_untouched_and_refusing(
+    simulator: &Rc<RefCell<SimulatedDevice>>,
+    data_plane: &mut SimulatedDataPlane,
+) {
+    let log_before = simulator.borrow().log.len();
+    let mut out = [0u8; MAXIMUM_FRAME_BYTES];
+    assert_eq!(data_plane.receive(&mut out), None);
+    assert!(!data_plane.can_transmit());
+    assert_eq!(
+        data_plane.transmit(&frame(1, 60)),
+        Err(TransmitError::NotStarted)
+    );
+    let device = simulator.borrow();
+    assert_eq!(
+        device.log.len(),
+        log_before,
+        "a register or tail was written"
+    );
+    assert!(
+        device.memory.iter().all(|&byte| byte == 0xa5),
+        "the region was written"
+    );
+}
+
+#[test]
+fn before_start_receive_and_transmit_refuse_and_touch_nothing() {
+    let simulator = SimulatedDevice::new();
+    let mut data_plane = data_plane_over(&simulator);
+    assert_untouched_and_refusing(&simulator, &mut data_plane);
+    assert!(simulator.borrow().log.is_empty());
+}
+
+/// `start` refuses a device with receive enabled, with transmit enabled, or with bus mastering
+/// disabled, and writes nothing: no descriptor, no ring register, no tail, no enable.
+#[test]
+fn start_refuses_a_running_or_disabled_device_and_writes_nothing() {
+    let cases: [(u32, u32, u32, StartError); 3] = [
+        (
+            control_registers::RECEIVE_CONTROL_ENABLE,
+            0,
+            0,
+            StartError::DeviceRunning,
+        ),
+        (
+            0,
+            control_registers::TRANSMIT_CONTROL_ENABLE,
+            0,
+            StartError::DeviceRunning,
+        ),
+        (
+            0,
+            0,
+            platform_controller_hub::reset::CTRL_GIO_MASTER_DISABLE,
+            StartError::BusMasteringDisabled,
+        ),
+    ];
+    for (receive_control, transmit_control, device_control, error) in cases {
+        let simulator = SimulatedDevice::new();
+        {
+            let mut device = simulator.borrow_mut();
+            device.receive_control = receive_control;
+            device.transmit_control = transmit_control;
+            device.device_control = device_control;
+        }
+        let mut data_plane = data_plane_over(&simulator);
+        assert_eq!(data_plane.start(), Err(error));
+        assert!(
+            simulator.borrow().log.is_empty(),
+            "a refused start wrote {:?}",
+            simulator.borrow().log
+        );
+        assert_untouched_and_refusing(&simulator, &mut data_plane);
+    }
+}
+
+/// A started data plane has enabled receive and transmit, so a second start refuses and changes
+/// nothing the first one set up.
+#[test]
+fn a_second_start_refuses() {
+    let (simulator, mut data_plane) = started();
+    let log_before = simulator.borrow().log.len();
+    assert_eq!(data_plane.start(), Err(StartError::DeviceRunning));
+    assert_eq!(simulator.borrow().log.len(), log_before);
 }

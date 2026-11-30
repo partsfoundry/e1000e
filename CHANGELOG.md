@@ -32,6 +32,16 @@ sentence beside it.
   checks the transmit ring. When they differ it writes nothing more and returns the new
   `EmptiedRings::ForeignReceiveRing`, so the device never reads descriptors or writes a frame
   outside the region during the flush. Provisional name.
+- Breaking: `DataPlane::start` programs the rings itself. It writes both rings' base, length, head
+  and tail registers from the region's bus address, moves the receive tail, and then sets
+  `RCTL.EN` and `TCTL.EN`. Before, the caller programmed the ring bases through `Hardware`, so the
+  address the device used was still the caller's, unchecked against the region. `start` returns
+  `Result<(), StartError>`, refusing without writing anything when receive or transmit is already
+  enabled (`StartError::DeviceRunning`) or bus mastering is disabled
+  (`StartError::BusMasteringDisabled`). `receive_control_register_value` and
+  `transmit_control_register_value` no longer carry the enable bit, which is the data plane's to
+  set. Before a successful start, `receive` returns `None`, `can_transmit` returns `false` and
+  `transmit` returns the new `TransmitError::NotStarted`. Provisional names.
 
 ## 0.1.0-pre.5
 

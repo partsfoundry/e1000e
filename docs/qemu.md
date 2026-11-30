@@ -58,11 +58,9 @@ step 4: driver load set
 step 5: link up
 step 6: station address 52:54:00:12:34:56
 step 7: multicast table cleared
-step 8: receive ring at 0x106000, 1024 bytes
-step 9: legacy receive descriptors
-step 10: transmit ring at 0x107000, 256 bytes
-step 11: receive and transmit enabled
-step 12: DataPlane::start posted 63 receive buffers
+step 8: legacy receive descriptors
+step 9: receive and transmit configured, still disabled
+step 10: DataPlane::start: receive ring at 0x107000, 1024 bytes; transmit ring at 0x108000, 256 bytes; 63 receive buffers posted; receive and transmit enabled
 sent: ARP request who-has 10.0.2.2 tell 10.0.2.15, 42 bytes
 transmit descriptor 0: descriptor done
 received: 64 bytes, ether type 0806

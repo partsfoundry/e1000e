@@ -55,8 +55,8 @@ pub unsafe trait DirectMemoryAccessRegion {
 }
 
 /// The two tail registers, and the ordering between them and the region. The only register writes
-/// the data plane makes while it runs; stopping it ([`DataPlane::stop`]) goes through
-/// [`Hardware`].
+/// the data plane makes while it runs; starting it ([`DataPlane::start`]) and stopping it
+/// ([`DataPlane::stop`]) go through [`Hardware`] as well.
 ///
 /// Each tail write is one volatile 32-bit store to the queue's page of BAR0. The device acts on
 /// every transmit tail write, so none may be dropped or merged.
@@ -97,6 +97,9 @@ pub enum TransmitError {
     BadLength,
     /// Every descriptor is still the device's.
     Full,
+    /// No [`DataPlane::start`] has succeeded, so the device's transmit ring is not this data
+    /// plane's. Provisional name.
+    NotStarted,
 }
 
 impl core::fmt::Display for TransmitError {
@@ -104,24 +107,55 @@ impl core::fmt::Display for TransmitError {
         f.write_str(match self {
             TransmitError::BadLength => "the frame is empty or longer than the maximum frame size",
             TransmitError::Full => "every transmit descriptor still belongs to the device",
+            TransmitError::NotStarted => "the data plane has not started",
         })
     }
 }
 
 impl core::error::Error for TransmitError {}
 
+/// Why [`DataPlane::start`] refused. Either way it wrote nothing, and the data plane stays
+/// unstarted. Provisional name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StartError {
+    /// `RCTL.EN` or `TCTL.EN` was already set: the device may be walking rings at addresses the
+    /// data plane did not give it, and a ring's base must not change under a running device. The
+    /// enable bits are the data plane's to set. Provisional name.
+    DeviceRunning,
+    /// `CTRL.GIO_MASTER_DISABLE` was set, as [`DataPlane::stop`] leaves it: the device cannot reach
+    /// memory until a reset (as [`platform_controller_hub::sequence::global_reset`] makes) clears
+    /// it. Provisional name.
+    BusMasteringDisabled,
+}
+
+impl core::fmt::Display for StartError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            StartError::DeviceRunning => "receive or transmit was already enabled",
+            StartError::BusMasteringDisabled => {
+                "bus mastering is disabled, and the device needs a reset"
+            }
+        })
+    }
+}
+
+impl core::error::Error for StartError {}
+
 /// **The data plane**: the DMA region, the device's registers and two ring cursors. Everything a
 /// network stack does to the device goes through this, so all of it runs on the host against a
 /// simulated device. It owns the region and the registers (`D`), and gives the region back only
 /// after stopping the device's DMA ([`DataPlane::stop`], or dropping it). Every method is safe;
 /// the one `unsafe` a caller writes is the `unsafe impl` of [`DirectMemoryAccessRegion`].
+/// [`DataPlane::start`] writes the ring registers from the region's bus address, then the enables.
+/// It trusts that its [`Hardware`] and [`Tails`] are this device's registers, as `virtio-drivers`
+/// trusts its safe `Transport`: a caller that writes the ring registers itself can undo that.
 ///
 /// One frame each way, against a stand-in device (hidden here, shown in `examples/host_ring.rs`):
 ///
 /// ```
 /// use e1000e::{DataPlane, DirectMemoryAccessRegion, RECEIVE_STATUS_DESCRIPTOR_DONE, layout};
 /// # use std::{cell::RefCell, rc::Rc};
-/// /// Where the device sees the region.
 /// const BASE: u64 = 0x1000_0000;
 /// # struct Region(Rc<RefCell<Vec<u8>>>);
 /// # // SAFETY: the simulated device, through the other `Rc`, is the only other user of the memory.
@@ -133,7 +167,7 @@ impl core::error::Error for TransmitError {}
 /// # let memory = Rc::new(RefCell::new(vec![0; layout::DIRECT_MEMORY_ACCESS_REGION_BYTES as usize]));
 /// # let device = |offset: u64, bytes: &[u8]| memory.borrow_mut()[offset as usize..][..bytes.len()].copy_from_slice(bytes);
 /// let mut data_plane = DataPlane::new(Region(memory.clone()), Registers::default());
-/// data_plane.start();
+/// data_plane.start()?;
 /// // The device writes a 60-byte frame into the buffer descriptor 0 names, then its status.
 /// let descriptor = layout::receive_descriptor(0);
 /// let buffer = data_plane.region().read_u64(descriptor) - BASE;
@@ -145,8 +179,7 @@ impl core::error::Error for TransmitError {}
 /// // One frame out: transmit descriptor 0 is filled and the tail moves past it.
 /// data_plane.transmit(&frame[..60])?;
 /// assert_eq!(data_plane.device().transmit, 1);
-/// // Stop the device's DMA and take the region back.
-/// let (_region, _registers) = data_plane.stop()?;
+/// let (_region, _registers) = data_plane.stop()?; // The device's DMA stopped; the region is back.
 /// # Ok(()) }
 /// ```
 #[derive(Debug)]
@@ -154,6 +187,8 @@ pub struct DataPlane<R: DirectMemoryAccessRegion, D: Tails + Hardware> {
     /// `None` only inside [`DataPlane::stop`] and [`Drop::drop`], once the two are taken out.
     owned: Option<Owned<R, D>>,
     bus_address: u64,
+    /// The last [`DataPlane::start`] succeeded: the device's rings are this region's.
+    started: bool,
     receive_next: u16,
     transmit_next: u16,
     transmit_clean: u16,
@@ -223,10 +258,45 @@ fn stop_direct_memory_access(device: &mut impl Hardware) -> bool {
     false
 }
 
+/// Both descriptor rings of the region at `bus_address`: base, length, head and tail, each tail at
+/// zero, so both rings are empty until the data plane posts to them. The device must have receive
+/// and transmit disabled, as [`DataPlane::start`] checks: a ring's base must not change under a
+/// running device.
+fn program_descriptor_rings(device: &mut impl Hardware, bus_address: u64) {
+    use platform_controller_hub::flush::{RECEIVE_RING_LENGTH_BYTES, TRANSMIT_RING_LENGTH_BYTES};
+    let rings = [
+        (
+            bus_address.wrapping_add(layout::RECEIVE_RING_OFFSET_BYTES),
+            RECEIVE_RING_LENGTH_BYTES,
+            registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+            registers::RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+            registers::RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+            registers::RECEIVE_DESCRIPTOR_HEAD_REGISTER,
+            registers::RECEIVE_DESCRIPTOR_TAIL_REGISTER,
+        ),
+        (
+            bus_address.wrapping_add(layout::TRANSMIT_RING_OFFSET_BYTES),
+            TRANSMIT_RING_LENGTH_BYTES,
+            registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+            registers::TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+            registers::TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+            registers::TRANSMIT_DESCRIPTOR_HEAD_REGISTER,
+            registers::TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
+        ),
+    ];
+    for (base, length, low, high, length_register, head, tail) in rings {
+        device.write(low, base as u32);
+        device.write(high, (base >> 32) as u32);
+        device.write(length_register, length);
+        device.write(head, 0);
+        device.write(tail, 0);
+    }
+}
+
 impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
-    /// A data plane that owns `region` and `device`. Call [`DataPlane::start`] before anything
-    /// else. The device's rings must already be programmed at the region's bus address, as the
-    /// kernel half's bring-up leaves them.
+    /// A data plane that owns `region` and `device`. It touches neither until
+    /// [`DataPlane::start`], which points the device's rings at the region; until a start
+    /// succeeds, [`DataPlane::receive`] and [`DataPlane::transmit`] refuse.
     ///
     /// # Panics
     ///
@@ -261,6 +331,7 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
         Ok(DataPlane {
             owned: Some(Owned { region, device }),
             bus_address,
+            started: false,
             receive_next: 0,
             transmit_next: 0,
             transmit_clean: 0,
@@ -351,13 +422,39 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
         self.receive_next
     }
 
-    /// Post every receive buffer and clear the transmit ring. The kernel half left both heads and both
-    /// tails at zero; the receive tail goes to the last slot, which gives the device every
-    /// descriptor but one (a ring with head equal to tail is empty, so one slot always separates
-    /// them).
-    pub fn start(&mut self) {
+    /// **Start the rings over this region.** Refuse, writing nothing, when receive or transmit is
+    /// already enabled or bus mastering is disabled. Otherwise post every receive buffer and clear
+    /// the transmit ring, then program both rings' base, length, head and tail registers from the
+    /// region's bus address (heads and transmit tail at zero), move the receive tail to the last
+    /// slot, which gives the device every descriptor but one (a ring with head equal to tail is
+    /// empty, so one slot always separates them), and set `RCTL.EN` and `TCTL.EN`, keeping the rest
+    /// of both registers as the caller programmed them
+    /// ([`receive_control_register_value`](crate::receive_control_register_value) and
+    /// [`transmit_control_register_value`](crate::transmit_control_register_value)).
+    ///
+    /// A data plane starts once: after a start, receive and transmit are enabled, so a second call
+    /// refuses with [`StartError::DeviceRunning`].
+    ///
+    /// # Errors
+    ///
+    /// [`StartError::DeviceRunning`] when `RCTL.EN` or `TCTL.EN` is set, and
+    /// [`StartError::BusMasteringDisabled`] when `CTRL.GIO_MASTER_DISABLE` is set.
+    pub fn start(&mut self) -> Result<(), StartError> {
         let bus_address = self.bus_address;
         let Owned { region, device } = self.owned_mut();
+        let receive_control = device.read(registers::RECEIVE_CONTROL_REGISTER);
+        let transmit_control = device.read(registers::TRANSMIT_CONTROL_REGISTER);
+        if receive_control & control_registers::RECEIVE_CONTROL_ENABLE != 0
+            || transmit_control & control_registers::TRANSMIT_CONTROL_ENABLE != 0
+        {
+            return Err(StartError::DeviceRunning);
+        }
+        if device.read(registers::DEVICE_CONTROL_REGISTER)
+            & platform_controller_hub::reset::CTRL_GIO_MASTER_DISABLE
+            != 0
+        {
+            return Err(StartError::BusMasteringDisabled);
+        }
         for index in 0..RECEIVE_ENTRIES {
             let descriptor_offset = layout::receive_descriptor(index);
             region.write_u64(
@@ -372,7 +469,18 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
             region.write_u64(descriptor_offset + 8, 0);
         }
         device.barrier();
+        program_descriptor_rings(device, bus_address);
         device.set_receive_tail(u32::from(RECEIVE_ENTRIES - 1));
+        device.write(
+            registers::RECEIVE_CONTROL_REGISTER,
+            receive_control | control_registers::RECEIVE_CONTROL_ENABLE,
+        );
+        device.write(
+            registers::TRANSMIT_CONTROL_REGISTER,
+            transmit_control | control_registers::TRANSMIT_CONTROL_ENABLE,
+        );
+        self.started = true;
+        Ok(())
     }
 
     /// Take the next received frame into `out`, returning its length, or `None` when no frame was
@@ -386,8 +494,12 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
     /// `None` when that many were consumed without a frame to deliver. `None` therefore means
     /// either that the device has written nothing new or that this call reached its limit; a
     /// caller that wants every pending frame calls again, and [`DataPlane::receive_cursor`] names
-    /// the descriptor the next call starts from.
+    /// the descriptor the next call starts from. `None`, touching nothing, before a
+    /// [`DataPlane::start`] has succeeded.
     pub fn receive(&mut self, out: &mut [u8]) -> Option<usize> {
+        if !self.started {
+            return None;
+        }
         let bus_address = self.bus_address;
         let Some(Owned { region, device }) = &mut self.owned else {
             unreachable!("taken only by stop and drop, which consume the data plane")
@@ -443,7 +555,11 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
     ///   [`MAXIMUM_FRAME_BYTES`].
     /// - [`TransmitError::Full`] when every transmit descriptor is still the device's, after
     ///   reclaiming those it has finished. Nothing is queued; the caller tries again later.
+    /// - [`TransmitError::NotStarted`] before a [`DataPlane::start`] has succeeded.
     pub fn transmit(&mut self, frame: &[u8]) -> Result<(), TransmitError> {
+        if !self.started {
+            return Err(TransmitError::NotStarted);
+        }
         if frame.is_empty() || frame.len() > MAXIMUM_FRAME_BYTES {
             return Err(TransmitError::BadLength);
         }
@@ -471,8 +587,12 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
         Ok(())
     }
 
-    /// Is there a free transmit descriptor right now? Reclaims first.
+    /// Is there a free transmit descriptor right now? Reclaims first. `false` before a
+    /// [`DataPlane::start`] has succeeded.
     pub fn can_transmit(&mut self) -> bool {
+        if !self.started {
+            return false;
+        }
         self.reclaim();
         (self.transmit_next + 1) % TRANSMIT_ENTRIES != self.transmit_clean
     }

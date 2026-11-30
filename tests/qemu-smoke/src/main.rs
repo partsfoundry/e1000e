@@ -215,12 +215,35 @@ extern "C" fn smoke_main() -> ! {
     );
     let registers = Registers::new(memory_window_physical_address(function));
     let station = bring_up(function, &registers);
+    configure(&registers);
     let region = Region::take();
-    program_rings(&registers, region.bus_address());
+    let region_bus_address = region.bus_address();
     let mut data_plane = DataPlane::new(region, QueueRegisters::new(&registers));
-    data_plane.start();
+    if let Err(error) = data_plane.start() {
+        say!("FAIL: DataPlane::start: {error}\n");
+        exit_qemu(EXIT_FAIL)
+    }
+    let (receive_ring, receive_bytes) = ring_as_programmed(
+        &registers,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+        RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+    );
+    let (transmit_ring, transmit_bytes) = ring_as_programmed(
+        &registers,
+        TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
+        TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
+        TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER,
+    );
+    if receive_ring != region_bus_address + layout::RECEIVE_RING_OFFSET_BYTES
+        || transmit_ring != region_bus_address + layout::TRANSMIT_RING_OFFSET_BYTES
+    {
+        fail("DataPlane::start left a ring base outside the region");
+    }
     say!(
-        "step 12: DataPlane::start posted {} receive buffers\n",
+        "step 10: DataPlane::start: receive ring at {receive_ring:#x}, {receive_bytes} bytes; \
+         transmit ring at {transmit_ring:#x}, {transmit_bytes} bytes; {} receive buffers posted; \
+         receive and transmit enabled\n",
         e1000e::RECEIVE_ENTRIES - 1
     );
     gateway_lookup::exchange(&mut data_plane, station);
@@ -326,43 +349,15 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
     station
 }
 
-/// Steps 8 to 11 of the 82574L list: both rings, legacy descriptors, the counters read once, and
-/// receive and transmit enabled.
-fn program_rings(registers: &Registers, region_bus_address: u64) {
-    let receive_ring = region_bus_address + layout::RECEIVE_RING_OFFSET_BYTES;
-    registers.write(
-        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
-        receive_ring as u32,
-    );
-    registers.write(
-        RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
-        (receive_ring >> 32) as u32,
-    );
-    let receive_bytes = u32::from(e1000e::RECEIVE_ENTRIES) * 16;
-    registers.write(RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER, receive_bytes);
-    registers.write(RECEIVE_DESCRIPTOR_HEAD_REGISTER, 0);
-    registers.write(RECEIVE_DESCRIPTOR_TAIL_REGISTER, 0);
-    say!("step 8: receive ring at {receive_ring:#x}, {receive_bytes} bytes\n");
+/// Steps 8 and 9 of the 82574L list: legacy descriptors, the counters read once, and the receive
+/// and transmit controls written without their enable bits, which `DataPlane::start` sets.
+fn configure(registers: &Registers) {
     let filter = registers.read(RECEIVE_FILTER_CONTROL_REGISTER);
     registers.write(
         RECEIVE_FILTER_CONTROL_REGISTER,
         filter & !e1000e::RECEIVE_FILTER_CONTROL_EXTENDED_DESCRIPTORS_ENABLE,
     );
-    say!("step 9: legacy receive descriptors\n");
-    let transmit_ring = region_bus_address + layout::TRANSMIT_RING_OFFSET_BYTES;
-    registers.write(
-        TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
-        transmit_ring as u32,
-    );
-    registers.write(
-        TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
-        (transmit_ring >> 32) as u32,
-    );
-    let transmit_bytes = u32::from(e1000e::TRANSMIT_ENTRIES) * 16;
-    registers.write(TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, transmit_bytes);
-    registers.write(TRANSMIT_DESCRIPTOR_HEAD_REGISTER, 0);
-    registers.write(TRANSMIT_DESCRIPTOR_TAIL_REGISTER, 0);
-    say!("step 10: transmit ring at {transmit_ring:#x}, {transmit_bytes} bytes\n");
+    say!("step 8: legacy receive descriptors\n");
     for counter in [
         GOOD_PACKETS_RECEIVED_COUNT_REGISTER,
         GOOD_PACKETS_TRANSMITTED_COUNT_REGISTER,
@@ -383,7 +378,14 @@ fn program_rings(registers: &Registers, region_bus_address: u64) {
         TRANSMIT_INTER_PACKET_GAP_REGISTER,
         e1000e::transmit_inter_packet_gap_register_value(),
     );
-    say!("step 11: receive and transmit enabled\n");
+    say!("step 9: receive and transmit configured, still disabled\n");
+}
+
+/// The ring base and length `DataPlane::start` left in the device, read back to check them against
+/// the region.
+fn ring_as_programmed(registers: &Registers, low: u32, high: u32, length: u32) -> (u64, u32) {
+    let base = u64::from(registers.read(low)) | u64::from(registers.read(high)) << 32;
+    (base, registers.read(length))
 }
 
 #[panic_handler]
