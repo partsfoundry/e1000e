@@ -167,7 +167,7 @@ pub fn station_mac_address_from_receive_words(
 /// and Linux's `e1000e_has_link` begin with.
 ///
 /// ```
-/// use e1000e::{DEVICE_STATUS_LINK_UP, Hardware, is_link_up, platform_controller_hub::sequence};
+/// use e1000e_ethernet::{DEVICE_STATUS_LINK_UP, Hardware, is_link_up, platform_controller_hub::sequence};
 ///
 /// /// A register file that answers every read with the same status word.
 /// struct Status(u32);
@@ -182,7 +182,7 @@ pub fn station_mac_address_from_receive_words(
 ///     }
 ///     fn delay_microseconds(&mut self, _microseconds: u64) {}
 ///     fn pci_vendor_id(&mut self) -> u16 {
-///         e1000e::VENDOR_INTEL
+///         e1000e_ethernet::VENDOR_INTEL
 ///     }
 ///     fn note(&mut self, _note: sequence::BringUpObservation) {}
 /// }

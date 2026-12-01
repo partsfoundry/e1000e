@@ -1,4 +1,4 @@
-Falsifies `e1000e::receive_proofs::a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for`.
+Falsifies `e1000e_ethernet::receive_proofs::a_receive_reads_only_its_own_slot_and_no_more_than_the_caller_has_room_for`.
 
 The defect: the receive path reads the frame from the buffer of the descriptor after the one it
 consumed, so the caller gets another descriptor's bytes and the descriptor it consumed keeps its

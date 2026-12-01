@@ -8,8 +8,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use e1000e::platform_controller_hub::sequence::BringUpObservation;
-use e1000e::{
+use e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation;
+use e1000e_ethernet::{
     DataPlane, DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, RECEIVE_STATUS_DESCRIPTOR_DONE,
     RECEIVE_STATUS_END_OF_PACKET, TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, VENDOR_INTEL, layout,
 };

@@ -1140,9 +1140,9 @@ const _: () = assert!(
 /// where they go. The ring registers are the data plane's: [`crate::DataPlane::start`] writes them.
 ///
 /// ```no_run
-/// use e1000e::platform_controller_hub::flush::{self, FlushSupport};
-/// use e1000e::platform_controller_hub::sequence::{self, Error};
-/// use e1000e::{DirectMemoryAccessRegion, Hardware};
+/// use e1000e_ethernet::platform_controller_hub::flush::{self, FlushSupport};
+/// use e1000e_ethernet::platform_controller_hub::sequence::{self, Error};
+/// use e1000e_ethernet::{DirectMemoryAccessRegion, Hardware};
 ///
 /// /// `region`: the DMA region an earlier data plane programmed, before a new `DataPlane` owns it.
 /// fn bring_up(

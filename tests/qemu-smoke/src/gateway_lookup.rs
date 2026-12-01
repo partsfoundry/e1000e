@@ -2,7 +2,7 @@
 //! request for the gateway's hardware address, sent through [`DataPlane::transmit`], and the
 //! gateway's unicast reply, taken through [`DataPlane::receive`].
 
-use e1000e::{DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, layout};
+use e1000e_ethernet::{DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, layout};
 
 use crate::SmokeDataPlane;
 
@@ -53,7 +53,7 @@ pub fn exchange(data_plane: &mut SmokeDataPlane, station: [u8; 6]) {
     let frame = request(station);
     if let Err(error) = data_plane.transmit(&frame) {
         crate::fail(match error {
-            e1000e::TransmitError::Full => "transmit: ring full",
+            e1000e_ethernet::TransmitError::Full => "transmit: ring full",
             _ => "transmit: bad length",
         });
     }
@@ -64,7 +64,7 @@ pub fn exchange(data_plane: &mut SmokeDataPlane, station: [u8; 6]) {
     let status_offset = layout::transmit_descriptor(0) + 8;
     let done = (0..RECEIVE_POLLS).any(|_| {
         (data_plane.region().read_u64(status_offset) >> 32) as u8
-            & e1000e::TRANSMIT_STATUS_DESCRIPTOR_DONE
+            & e1000e_ethernet::TRANSMIT_STATUS_DESCRIPTOR_DONE
             != 0
     });
     if !done {

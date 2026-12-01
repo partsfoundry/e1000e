@@ -2,7 +2,7 @@
 # root never build them. They need nightly: `cargo +nightly fuzz run <target>`.
 
 [package]
-name = "e1000e-fuzz"
+name = "e1000e_ethernet-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -17,7 +17,7 @@ libfuzzer-sys = "0.4"
 git = "https://github.com/partsfoundry/memory_address_kinds"
 rev = "15bc377ed2e6abf1d6ecefaaddfb3003a3a23f90"
 
-[dependencies.e1000e]
+[dependencies.e1000e_ethernet]
 path = ".."
 
 [[bin]]

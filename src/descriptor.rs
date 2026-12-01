@@ -87,7 +87,7 @@ pub enum ReceiveVerdict {
 /// # Examples
 ///
 /// ```
-/// use e1000e::{ReceiveVerdict, receive_verdict, RECEIVE_STATUS_DESCRIPTOR_DONE, RECEIVE_STATUS_END_OF_PACKET};
+/// use e1000e_ethernet::{ReceiveVerdict, receive_verdict, RECEIVE_STATUS_DESCRIPTOR_DONE, RECEIVE_STATUS_END_OF_PACKET};
 ///
 /// let word = |len: u64, status: u8| len | (status as u64) << 32;
 /// let done = RECEIVE_STATUS_DESCRIPTOR_DONE | RECEIVE_STATUS_END_OF_PACKET;

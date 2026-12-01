@@ -1,4 +1,4 @@
-Falsifies `e1000e::proofs::a_written_descriptor_with_a_frame_error_is_dropped`.
+Falsifies `e1000e_ethernet::proofs::a_written_descriptor_with_a_frame_error_is_dropped`.
 
 The defect: the receive verdict refuses only a CRC error and forgets the other four error bits, so a
 frame with a symbol, sequence, carrier extension or receive data error is delivered as good.

@@ -1,4 +1,4 @@
-Falsifies `e1000e::proofs::a_written_descriptor_without_end_of_packet_is_dropped`.
+Falsifies `e1000e_ethernet::proofs::a_written_descriptor_without_end_of_packet_is_dropped`.
 
 The defect: the receive verdict forgets end-of-packet, so the first buffer of a frame that spans
 buffers is delivered as if it were the whole frame.

@@ -1,4 +1,4 @@
-Falsifies `e1000e::platform_controller_hub::non_volatile_memory::proofs::a_word_read_stays_in_range_for_every_strap`.
+Falsifies `e1000e_ethernet::platform_controller_hub::non_volatile_memory::proofs::a_word_read_stays_in_range_for_every_strap`.
 
 The defect: read_word stops refusing a word past the shadow RAM's 2048 words, so a caller's word
 offset reaches the flash registers unchecked.

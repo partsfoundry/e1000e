@@ -27,9 +27,9 @@ use core::cell::{Cell, RefCell};
 use memory_address_kinds::VirtualDeviceAddress;
 use std::collections::VecDeque;
 
-use e1000e::Hardware;
-use e1000e::platform_controller_hub::sequence::BringUpObservation;
-use e1000e::{BUFFER_BYTES, DataPlane, DirectMemoryAccessRegion, RECEIVE_ENTRIES, Tails, layout};
+use e1000e_ethernet::Hardware;
+use e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation;
+use e1000e_ethernet::{BUFFER_BYTES, DataPlane, DirectMemoryAccessRegion, RECEIVE_ENTRIES, Tails, layout};
 use libfuzzer_sys::fuzz_target;
 
 const ENTRIES: u16 = RECEIVE_ENTRIES;

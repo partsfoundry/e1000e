@@ -71,7 +71,7 @@ pub unsafe trait DirectMemoryAccessRegion {
 /// does the same: `e1000_alloc_rx_buffers` writes `RDT` once per 16 buffers it refills. Under
 /// QEMU, one store per burst of 15 frames instead of one per frame drains the burst 15 to 19 times
 /// faster with the Kernel Virtual Machine (KVM) and 3 to 7 times faster without it;
-/// [`docs/qemu.md`](https://github.com/partsfoundry/e1000e/blob/main/docs/qemu.md) has the measurement.
+/// [`docs/qemu.md`](https://github.com/partsfoundry/e1000e_ethernet/blob/main/docs/qemu.md) has the measurement.
 ///
 /// [`Tails::barrier`] orders the region against the device on every architecture the crate builds
 /// for: on `x86_64` a compiler fence (`core::sync::atomic::compiler_fence`) is enough, since the
@@ -156,15 +156,15 @@ impl core::error::Error for StartError {}
 /// One frame each way, against a stand-in device (hidden here, shown in `examples/host_ring.rs`):
 ///
 /// ```
-/// use e1000e::{DataPlane, DirectMemoryAccessRegion, RECEIVE_STATUS_DESCRIPTOR_DONE, layout};
+/// use e1000e_ethernet::{DataPlane, DirectMemoryAccessRegion, RECEIVE_STATUS_DESCRIPTOR_DONE, layout};
 /// # use std::{cell::RefCell, rc::Rc};
 /// const BASE: u64 = 0x1000_0000;
 /// # struct Region(Rc<RefCell<Vec<u8>>>);
 /// # // SAFETY: the simulated device, through the other `Rc`, is the only other user of the memory.
 /// # unsafe impl DirectMemoryAccessRegion for Region { fn direct_memory_access_bus_address(&self) -> memory_address_kinds::VirtualDeviceAddress { memory_address_kinds::VirtualDeviceAddress::new(BASE) } fn read_u64(&self, o: u64) -> u64 { let mut w = [0; 8]; self.read_bytes(o, &mut w); u64::from_le_bytes(w) } fn write_u64(&mut self, o: u64, v: u64) { self.write_bytes(o, &v.to_le_bytes()) } fn read_bytes(&self, o: u64, out: &mut [u8]) { out.copy_from_slice(&self.0.borrow()[o as usize..][..out.len()]) } fn write_bytes(&mut self, o: u64, s: &[u8]) { self.0.borrow_mut()[o as usize..][..s.len()].copy_from_slice(s) } }
 /// # #[derive(Debug, Default)] struct Registers { receive: u32, transmit: u32 }
-/// # impl e1000e::Tails for Registers { fn set_receive_tail(&mut self, v: u32) { self.receive = v } fn set_transmit_tail(&mut self, v: u32) { self.transmit = v } fn barrier(&mut self) {} }
-/// # impl e1000e::Hardware for Registers { fn read(&mut self, _: u32) -> u32 { 0 } fn write(&mut self, _: u32, _: u32) {} fn read_flash_status(&mut self, _: u32) -> u16 { 0 } fn delay_microseconds(&mut self, _: u64) {} fn pci_vendor_id(&mut self) -> u16 { e1000e::VENDOR_INTEL } fn note(&mut self, _: e1000e::platform_controller_hub::sequence::BringUpObservation) {} }
+/// # impl e1000e_ethernet::Tails for Registers { fn set_receive_tail(&mut self, v: u32) { self.receive = v } fn set_transmit_tail(&mut self, v: u32) { self.transmit = v } fn barrier(&mut self) {} }
+/// # impl e1000e_ethernet::Hardware for Registers { fn read(&mut self, _: u32) -> u32 { 0 } fn write(&mut self, _: u32, _: u32) {} fn read_flash_status(&mut self, _: u32) -> u16 { 0 } fn delay_microseconds(&mut self, _: u64) {} fn pci_vendor_id(&mut self) -> u16 { e1000e_ethernet::VENDOR_INTEL } fn note(&mut self, _: e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation) {} }
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// # let memory = Rc::new(RefCell::new(vec![0; layout::DIRECT_MEMORY_ACCESS_REGION_BYTES as usize]));
 /// # let device = |offset: u64, bytes: &[u8]| memory.borrow_mut()[offset as usize..][..bytes.len()].copy_from_slice(bytes);
@@ -174,7 +174,7 @@ impl core::error::Error for StartError {}
 /// let descriptor = layout::receive_descriptor(0);
 /// let buffer = data_plane.region().read_u64(descriptor) - BASE;
 /// device(buffer, &[0xab; 60]);
-/// let done = u64::from(RECEIVE_STATUS_DESCRIPTOR_DONE | e1000e::RECEIVE_STATUS_END_OF_PACKET);
+/// let done = u64::from(RECEIVE_STATUS_DESCRIPTOR_DONE | e1000e_ethernet::RECEIVE_STATUS_END_OF_PACKET);
 /// device(descriptor + 8, &(60 | done << 32).to_le_bytes());
 /// let mut frame = [0; 2048];
 /// assert_eq!(data_plane.receive(&mut frame), Some(60));

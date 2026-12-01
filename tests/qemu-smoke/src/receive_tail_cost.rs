@@ -6,19 +6,19 @@
 //! the device has written the last of them, and then times how long the data plane takes to drain
 //! the burst. Even rounds store every receive tail the data plane passes, one tail write per
 //! frame; odd rounds hold the tail back ([`ReceiveTail::HeldBack`]), keeping the newest value the
-//! data plane asks for and writing it once when the burst is drained, as [`e1000e::Tails`] allows. Both hand the device the same descriptors in the end. A last
+//! data plane asks for and writing it once when the burst is drained, as [`e1000e_ethernet::Tails`] allows. Both hand the device the same descriptors in the end. A last
 //! step times single `RDT` stores of the value it already holds, which changes nothing on the
 //! device and isolates the cost of the store itself.
 //!
 //! Times are time-stamp counter ticks, read with `rdtsc`.
 
-use e1000e::{DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, layout, registers::*};
+use e1000e_ethernet::{DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, layout, registers::*};
 
 use crate::machine::Registers;
 use crate::{ReceiveTail, SmokeDataPlane, gateway_lookup};
 
 /// Frames per burst: every receive descriptor the data plane posts.
-const BURST: u32 = e1000e::RECEIVE_ENTRIES as u32 - 1;
+const BURST: u32 = e1000e_ethernet::RECEIVE_ENTRIES as u32 - 1;
 /// Rounds of each kind.
 const ROUNDS: usize = 32;
 /// Single tail stores timed in the last step.
@@ -41,11 +41,11 @@ fn fill(data_plane: &mut SmokeDataPlane, station: [u8; 6]) {
             crate::fail("measurement: the transmit ring never freed a descriptor");
         }
     }
-    let last = (data_plane.receive_cursor() + BURST as u16 - 1) % e1000e::RECEIVE_ENTRIES;
+    let last = (data_plane.receive_cursor() + BURST as u16 - 1) % e1000e_ethernet::RECEIVE_ENTRIES;
     let status_offset = layout::receive_descriptor(last) + 8;
     let written = (0..POLLS).any(|_| {
         (data_plane.region().read_u64(status_offset) >> 32) as u8
-            & e1000e::RECEIVE_STATUS_DESCRIPTOR_DONE
+            & e1000e_ethernet::RECEIVE_STATUS_DESCRIPTOR_DONE
             != 0
     });
     if !written {
