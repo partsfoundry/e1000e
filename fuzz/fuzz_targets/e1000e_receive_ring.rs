@@ -24,6 +24,7 @@
 #![no_main]
 
 use core::cell::{Cell, RefCell};
+use memory_address_kinds::VirtualDeviceAddress;
 use std::collections::VecDeque;
 
 use e1000e::Hardware;
@@ -166,8 +167,8 @@ struct Region<'a>(&'a Device);
 // side in `Device` and checks every access.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region<'_> {
-    fn bus_address(&self) -> u64 {
-        BUS_ADDRESS
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(BUS_ADDRESS)
     }
 
     fn read_u64(&self, offset: u64) -> u64 {
@@ -393,7 +394,9 @@ fuzz_target!(|data: &[u8]| {
         events: RefCell::new(Vec::new()),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
-    data_plane.start().expect("a device with every register at zero starts");
+    data_plane
+        .start()
+        .expect("a device with every register at zero starts");
     for slot in 0..ENTRIES {
         let words = &device.words[usize::from(slot)];
         assert_eq!(words[0].get(), BUS_ADDRESS + layout::receive_buffer(slot));

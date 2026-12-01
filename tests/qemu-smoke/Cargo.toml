@@ -10,6 +10,10 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
+[dependencies.memory_address_kinds]
+git = "https://github.com/partsfoundry/memory_address_kinds"
+rev = "15bc377ed2e6abf1d6ecefaaddfb3003a3a23f90"
+
 [dependencies.e1000e]
 path = "../.."
 

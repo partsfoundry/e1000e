@@ -24,6 +24,7 @@ mod receive_tail_cost;
 use e1000e::platform_controller_hub::sequence::BringUpObservation;
 use e1000e::{DataPlane, DirectMemoryAccessRegion, Hardware, Tails, layout, registers::*};
 use machine::{EXIT_FAIL, EXIT_PASS, PciFunction, Registers, exit_qemu};
+use memory_address_kinds::VirtualDeviceAddress;
 
 /// The region's size, whole pages.
 const REGION_BYTES: usize = layout::DIRECT_MEMORY_ACCESS_REGION_PAGES as usize * 4096;
@@ -67,8 +68,8 @@ impl Region {
 // reaches the static, so this value is the only way to it, and it lives as long as the program.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region {
-    fn bus_address(&self) -> u64 {
-        self.base as u64
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(self.base as u64)
     }
     fn read_u64(&self, offset: u64) -> u64 {
         // SAFETY: `at` bounds the access; every offset the data plane passes is 8-aligned.
@@ -217,7 +218,7 @@ extern "C" fn smoke_main() -> ! {
     let station = bring_up(function, &registers);
     configure(&registers);
     let region = Region::take();
-    let region_bus_address = region.bus_address();
+    let region_bus_address = region.direct_memory_access_bus_address().get();
     let mut data_plane = DataPlane::new(region, QueueRegisters::new(&registers));
     if let Err(error) = data_plane.start() {
         say!("FAIL: DataPlane::start: {error}\n");

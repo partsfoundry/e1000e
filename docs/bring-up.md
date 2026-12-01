@@ -60,14 +60,14 @@ port departs from it.
    later.
 3. `sequence::global_reset`, which also writes the packet buffer allocation.
 4. Steps 2, 4, 6 and 7 of the 82574L list.
-5. `sequence::initialize_hardware` with `sequence::AdvertisedSpeeds::Every`, which also sets up
+5. `sequence::initialize_hardware` with `sequence::AdvertisedSpeeds::All`, which also sets up
    the copper link.
 6. Steps 8 and 9 of the 82574L list.
 7. `DataPlane::new` and `DataPlane::start`, then `sequence::transmit_errata` once transmit is on.
 8. `link::check_for_copper_link` with a `link::LinkWatch` built from the platform's latency limits
    (PCI configuration offsets `0xA8` and `0xAA`), called on every link status change and
    periodically, as FreeBSD's `em_if_update_admin_status` calls it. Call
-   `LinkWatch::link_status_changed` when the device reports one. A check that is not due returns
+   `LinkWatch::note_link_status_change` when the device reports one. A check that is not due returns
    `LinkReport::NotChecked` without touching the device.
 
 ## Counting frames

@@ -13,7 +13,7 @@ use crate::registers;
 /// free descriptors fallen to the threshold (`RXDMT0`), and a frame dropped for want of one
 /// (`RXO`). The last two wake a stack that has fallen behind, so it refills before it drops more.
 /// Link status change stays masked: acting on it takes `CTRL` and the PHY, which a stack half does
-/// not hold. Provisional name.
+/// not hold.
 pub const RECEIVE_INTERRUPT_CAUSES: u32 = INTERRUPT_CAUSE_RECEIVE_TIMER
     | INTERRUPT_CAUSE_RECEIVE_DESCRIPTOR_MINIMUM_THRESHOLD
     | INTERRUPT_CAUSE_RECEIVE_OVERRUN;
@@ -38,8 +38,6 @@ const _: () = assert!(
 ///   no full-size frame back and each gets its own interrupt, about 8,100 a second.
 /// - The latency it adds is at most 49.9 µs, and only to a frame that arrives within 49.9 µs of
 ///   the last interrupt. A frame after a quiet wire interrupts at once.
-///
-/// Provisional name.
 #[doc(alias = "InterruptThrottleRate")]
 pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
 
@@ -47,7 +45,6 @@ pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
 /// the interrupt rate, so the packet timer would only add its own delay, up to 67 ms. Linux's
 /// `e1000e` (`RxIntDelay`, `param.c`) and FreeBSD's `em` (`EM_RDTR`, `if_em.h`) both default to 0
 /// and both warn that a nonzero value can hang the device. Adds no latency at 1000 or 100 Mbit/s.
-/// Provisional name.
 #[doc(alias = "RxIntDelay")]
 pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
@@ -55,13 +52,12 @@ pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 /// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (FreeBSD's `EM_RADV`: "Useful only
 /// if `EM_RDTR` is non-zero", `if_em.h`).
 /// Writing 0 rather than Linux's inert 8 says so on the register. Adds no latency or interrupts at
-/// 1000 or 100 Mbit/s. Provisional name.
+/// 1000 or 100 Mbit/s.
 pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
 /// **Set the moderation registers, then unmask [`RECEIVE_INTERRUPT_CAUSES`].** Call it last in
 /// bring-up, once the rings and `RCTL` are programmed, so the first interrupt finds a ring to read.
 /// The mask write comes after the timers, so the first interrupt is already moderated by them.
-/// Provisional name.
 pub fn enable_receive_interrupts(hardware: &mut impl Hardware) {
     hardware.write(
         registers::INTERRUPT_THROTTLING_REGISTER,
@@ -81,12 +77,14 @@ pub fn enable_receive_interrupts(hardware: &mut impl Hardware) {
     );
 }
 
-/// **Read `ICR`, which clears every latched cause, and return what it held.** With message
+/// **Read `ICR`, which clears every cause bit that is set, and return what it held.** The read
+/// clears all of them at once, the masked causes and link status change among them, so a second
+/// read returns zero for the causes the first one returned: whoever reads it is the one reader of
+/// every cause, and handles or records what it returns before it reads again. With message
 /// signaled interrupts the device sends no further message while an enabled cause stays latched,
-/// so a driver reads this once per interrupt, before it unmasks the vector. The read clears the
-/// masked causes too, link status change among them, so whoever reads it is the one reader of
-/// every cause. Provisional name.
-pub fn acknowledge_interrupt(hardware: &mut impl Hardware) -> u32 {
+/// so a driver reads this once per interrupt, before it unmasks the vector.
+#[doc(alias = "ICR")]
+pub fn read_and_clear_interrupt_causes(hardware: &mut impl Hardware) -> u32 {
     hardware.read(registers::INTERRUPT_CAUSE_READ_REGISTER)
 }
 
@@ -117,7 +115,7 @@ mod tests {
             let mut s = enabled();
             s.raise_interrupt_causes(cause);
             assert!(s.is_interrupt_asserted(), "{cause:#x} is enabled");
-            assert_eq!(acknowledge_interrupt(&mut s), cause);
+            assert_eq!(read_and_clear_interrupt_causes(&mut s), cause);
             assert!(!s.is_interrupt_asserted(), "{cause:#x} still latched");
         }
     }
@@ -133,10 +131,10 @@ mod tests {
         // The one read takes the masked link change with it, which is what makes the reader of
         // ICR the reader of every cause.
         assert_eq!(
-            acknowledge_interrupt(&mut s),
+            read_and_clear_interrupt_causes(&mut s),
             INTERRUPT_CAUSE_RECEIVE_TIMER | INTERRUPT_CAUSE_LINK_STATUS_CHANGE
         );
-        assert_eq!(acknowledge_interrupt(&mut s), 0);
+        assert_eq!(read_and_clear_interrupt_causes(&mut s), 0);
     }
 
     #[test]

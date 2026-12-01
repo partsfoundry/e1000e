@@ -54,8 +54,8 @@ struct Region<'a>(&'a TransmitDevice);
 // descriptors' second words and checks every write.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region<'_> {
-    fn bus_address(&self) -> u64 {
-        0x1000_0000
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(0x1000_0000)
     }
     fn read_u64(&self, offset: u64) -> u64 {
         match TransmitDevice::transmit_slot(offset) {

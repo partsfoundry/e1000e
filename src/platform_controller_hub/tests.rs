@@ -1,6 +1,7 @@
 //! The module's host tests.
 
 use super::*;
+use crate::VirtualDeviceAddress;
 
 #[test]
 fn the_pch_class_is_every_claimed_i219_and_not_qemus_part() {
@@ -202,8 +203,8 @@ struct LoggedRegion<'a> {
 // SAFETY: no memory stands behind it and no device reads it; the flush tests only log the stores.
 #[allow(unsafe_code)]
 unsafe impl crate::DirectMemoryAccessRegion for LoggedRegion<'_> {
-    fn bus_address(&self) -> u64 {
-        self.bus_address
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(self.bus_address)
     }
     fn read_u64(&self, _: u64) -> u64 {
         0

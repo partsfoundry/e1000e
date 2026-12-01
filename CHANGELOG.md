@@ -13,7 +13,7 @@ sentence beside it.
   memory access region trait stay `u64`. The physical layer device registers were already `u32`.
 - Breaking: the direct memory access (DMA) region reports its own bus address, and the data plane
   owns it. Every function in the crate is safe to call, and the only `unsafe` a caller writes is
-  one `unsafe impl`. `DirectMemoryAccessRegion` is an `unsafe trait` with `bus_address`. Its
+  one `unsafe impl`. `DirectMemoryAccessRegion` is an `unsafe trait` with `direct_memory_access_bus_address`. Its
   `# Safety` section states the four promises an implementation makes. The bus address is where
   the device sees the memory, the memory is valid for the region's length, nothing else reaches
   it, and it stays mapped while the value lives. `DataPlane::new` and `try_new` take the region and
@@ -22,16 +22,16 @@ sentence beside it.
   region would run past the top of the address space. `DataPlane::stop` switches receive and
   transmit off, sets bus master disable and waits up to 80 milliseconds for the device to stop
   mastering the bus, as FreeBSD's and Linux's `disable_pcie_master` do. It then returns the region
-  and the registers. Its error is `DeviceDidNotStop`, and the device keeps the region, leaked, when
-  it never stops. Dropping a data plane does the same. `region`, `device` and `device_mut` reach what it
+  and the registers. Its error is `StopError`, and the device keeps the region, leaked, when
+  it never stops. Dropping a data plane does the same. `region`, `registers` and `registers_mut` reach what it
   owns. `flush::empty_descriptor_rings` borrows the region in place of a transmit ring address
   and writes the dummy descriptor through it, so `FlushSupport` loses `write_transmit_descriptor`
-  and gains `barrier`. Provisional names.
+  and gains `barrier`.
 - The receive half of `flush::empty_descriptor_rings` checks the device's receive ring (`RDBAL`,
   `RDBAH` and `RDLEN`) against the region's before it switches receive on, as the transmit half
   checks the transmit ring. When they differ it writes nothing more and returns the new
   `EmptiedRings::ForeignReceiveRing`, so the device never reads descriptors or writes a frame
-  outside the region during the flush. Provisional name.
+  outside the region during the flush.
 - Breaking: `DataPlane::start` programs the rings itself. It writes both rings' base, length, head
   and tail registers from the region's bus address, moves the receive tail, and then sets
   `RCTL.EN` and `TCTL.EN`. Before, the caller programmed the ring bases through `Hardware`, so the
@@ -41,7 +41,22 @@ sentence beside it.
   (`StartError::BusMasteringDisabled`). `receive_control_register_value` and
   `transmit_control_register_value` no longer carry the enable bit, which is the data plane's to
   set. Before a successful start, `receive` returns `None`, `can_transmit` returns `false` and
-  `transmit` returns the new `TransmitError::NotStarted`. Provisional names.
+  `transmit` returns the new `TransmitError::NotStarted`.
+- Breaking: the names round, which also ratifies every other public name
+  as built. `DataPlane::device` and `device_mut` are `registers` and `registers_mut`.
+  `DeviceDidNotStop` is `StopError`, and `into_device` is `into_inner`; `StopError` implements
+  `Display` and `core::error::Error` for every registers type, `Debug` or not.
+  `DirectMemoryAccessRegion::bus_address`, which returned a `u64`, is
+  `direct_memory_access_bus_address`, which returns a `memory_address_kinds::VirtualDeviceAddress`;
+  the crate now depends on `memory_address_kinds`, pinned to a commit on its main.
+  `LinkReport::Up`'s field `is_full_duplex` is `full_duplex`. `LinkWatch::link_status_changed` is
+  `note_link_status_change`. The crate drops `link::MAXIMUM_FRAME_SIZE_BYTES`, and `MAXIMUM_FRAME_BYTES`
+  at the crate root is the one frame size. `AdvertisedSpeeds::Every` is `All`. In
+  `BringUpObservation`, `PointerGapRaised { from }` is `{ previous }` and
+  `LinkPhysicalLayerDeviceAccessFailed { offset, error }` is `{ offset, source }`.
+  `acknowledge_interrupt` is `read_and_clear_interrupt_causes` (alias `ICR`), and its
+  documentation says that the read clears every set cause bit, so a second read loses them. The
+  old spellings carry no alias.
 
 ## 0.1.0-pre.5
 

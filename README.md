@@ -146,7 +146,7 @@ then was 46cf612d (2026-08-30). The author copied the notice of `if_em.c` and `i
 ## BUGS
 
 - One receive and one transmit queue. Only receive can wait on an interrupt
-  (`enable_receive_interrupts`, `acknowledge_interrupt`); transmit completion and link status
+  (`enable_receive_interrupts`, `read_and_clear_interrupt_causes`); transmit completion and link status
   change stay polled, their causes masked. No checksum offload, segmentation offload or jumbo
   frames.
 - That `ICR` latches each cause until read, and that the device holds its next message until

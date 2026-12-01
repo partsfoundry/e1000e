@@ -81,7 +81,7 @@ pub trait FlushSupport {
     fn descriptor_ring_status(&mut self) -> u16;
     /// Order every region access before this against every register access after it, as seen by
     /// the device: the barrier [`crate::Tails::barrier`] describes. Called between writing the
-    /// dummy descriptor and the tail write that hands it to the device. Provisional name.
+    /// dummy descriptor and the tail write that hands it to the device.
     fn barrier(&mut self);
 }
 
@@ -105,7 +105,7 @@ pub enum EmptiedRings {
     /// caller's: it is at `base`, not where the caller's ring is, or its length (`RDLEN`) is not
     /// this crate's ring of [`crate::RECEIVE_ENTRIES`] descriptors. Receive was not switched on,
     /// since the device would then read descriptors and write frames into memory the caller does
-    /// not own, so the reset that follows may hang the device. Provisional name.
+    /// not own, so the reset that follows may hang the device.
     ForeignReceiveRing {
         /// The receive ring's base as `RDBAL` and `RDBAH` hold it.
         base: u64,
@@ -166,7 +166,8 @@ pub fn empty_descriptor_rings(
     // The tail is reduced modulo this crate's ring below, which is the device's ring only when
     // the length agrees as well as the base.
     let transmit_ring = region
-        .bus_address()
+        .direct_memory_access_bus_address()
+        .get()
         .wrapping_add(crate::layout::TRANSMIT_RING_OFFSET_BYTES);
     if base != transmit_ring || transmit_descriptor_length != TRANSMIT_RING_LENGTH_BYTES {
         return EmptiedRings::ForeignTransmitRing { base };
@@ -200,7 +201,8 @@ pub fn empty_descriptor_rings(
         + (u64::from(hardware.read(RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER)) << 32);
     let receive_descriptor_length = hardware.read(RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER);
     let receive_ring = region
-        .bus_address()
+        .direct_memory_access_bus_address()
+        .get()
         .wrapping_add(crate::layout::RECEIVE_RING_OFFSET_BYTES);
     if base != receive_ring || receive_descriptor_length != RECEIVE_RING_LENGTH_BYTES {
         return EmptiedRings::ForeignReceiveRing { base };

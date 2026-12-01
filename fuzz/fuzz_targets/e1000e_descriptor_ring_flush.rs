@@ -35,6 +35,7 @@ use e1000e::registers::{
 };
 use e1000e::{DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, TRANSMIT_ENTRIES, layout};
 use libfuzzer_sys::fuzz_target;
+use memory_address_kinds::VirtualDeviceAddress;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -114,8 +115,8 @@ struct Region {
 // SAFETY: no memory stands behind it and no device reads it; the target only logs the stores.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region {
-    fn bus_address(&self) -> u64 {
-        self.bus_address
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(self.bus_address)
     }
 
     fn read_u64(&self, _offset: u64) -> u64 {

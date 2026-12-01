@@ -1013,7 +1013,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_1000BASE_T_CONTROL_REGISTER,
             0x0100,
         );
-        sequence::initialize_hardware(&mut s, sequence::AdvertisedSpeeds::Every).unwrap();
+        sequence::initialize_hardware(&mut s, sequence::AdvertisedSpeeds::All).unwrap();
         assert_eq!(
             s.physical_layer_device_registers[&physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER],
             0x0001 | 0x01e0

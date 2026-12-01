@@ -22,14 +22,14 @@ pub const EXTENDED_DEVICE_CONTROL_REGISTER: u32 = 0x0_0018;
 #[doc(alias = "ICR")]
 pub const INTERRUPT_CAUSE_READ_REGISTER: u32 = 0x0_00c0;
 /// **Interrupt Throttling** (OpenBSD's `E1000_ITR`, `sys/dev/pci/if_em_hw.h`). The minimum interval
-/// between interrupts, in 256-nanosecond units. Provisional name.
+/// between interrupts, in 256-nanosecond units.
 #[doc(alias = "interrupt throttling")]
 #[doc(alias = "E1000_ITR")]
 #[doc(alias = "ITR")]
 pub const INTERRUPT_THROTTLING_REGISTER: u32 = 0x0_00c4;
 /// **Interrupt Mask Set and Read** (OpenBSD's `E1000_IMS`, `sys/dev/pci/if_em_hw.h`). Writing a one
 /// enables that cause; the bits are [`super::INTERRUPT_CAUSE_TRANSMIT_DESCRIPTOR_WRITTEN_BACK`] and
-/// its neighbors. Provisional name.
+/// its neighbors.
 #[doc(alias = "interrupt mask set")]
 #[doc(alias = "E1000_IMS")]
 #[doc(alias = "IMS")]
@@ -84,7 +84,7 @@ pub const RECEIVE_DESCRIPTOR_HEAD_REGISTER: u32 = 0x0_2810;
 pub const RECEIVE_DESCRIPTOR_TAIL_REGISTER: u32 = 0x0_2818;
 /// **Receive Delay Timer** (OpenBSD's `E1000_RDTR`, `sys/dev/pci/if_em_hw.h`). How long, in
 /// 1.024-microsecond units, the receive timer cause waits for a quiet wire after a frame; 0 raises
-/// it at once. The same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`]. Provisional name.
+/// it at once. The same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`].
 #[doc(alias = "receive delay timer")]
 #[doc(alias = "E1000_RDTR")]
 #[doc(alias = "RDTR")]
@@ -92,7 +92,7 @@ pub const RECEIVE_DELAY_TIMER_REGISTER: u32 = 0x0_2820;
 /// **Receive Interrupt Absolute Delay Timer** (OpenBSD's `E1000_RADV`, `sys/dev/pci/if_em_hw.h`).
 /// The longest, in 1.024-microsecond units, that [`RECEIVE_DELAY_TIMER_REGISTER`] may hold the
 /// receive timer cause back after the first frame; it acts only while that timer is nonzero. The
-/// same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`]. Provisional name.
+/// same 4 KiB page as [`RECEIVE_DESCRIPTOR_TAIL_REGISTER`].
 #[doc(alias = "receive absolute delay timer")]
 #[doc(alias = "E1000_RADV")]
 #[doc(alias = "RADV")]

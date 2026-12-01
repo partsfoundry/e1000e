@@ -84,21 +84,21 @@ pub fn measure(data_plane: &mut SmokeDataPlane, registers: &Registers, station: 
     let mut per_burst_writes = 0;
     for round in 0..2 * ROUNDS {
         fill(data_plane, station);
-        let stores_before = data_plane.device().receive_tail_stores;
+        let stores_before = data_plane.registers().receive_tail_stores;
         if round % 2 == 0 {
-            data_plane.device_mut().receive_tail = ReceiveTail::EveryValue;
+            data_plane.registers_mut().receive_tail = ReceiveTail::EveryValue;
             per_frame[round / 2] = drain(data_plane);
-            per_frame_writes += data_plane.device().receive_tail_stores - stores_before;
+            per_frame_writes += data_plane.registers().receive_tail_stores - stores_before;
         } else {
-            data_plane.device_mut().receive_tail = ReceiveTail::HeldBack;
+            data_plane.registers_mut().receive_tail = ReceiveTail::HeldBack;
             let start = ticks();
             drain(data_plane);
-            data_plane.device_mut().store_held_receive_tail();
+            data_plane.registers_mut().store_held_receive_tail();
             per_burst[round / 2] = ticks() - start;
-            per_burst_writes += data_plane.device().receive_tail_stores - stores_before;
+            per_burst_writes += data_plane.registers().receive_tail_stores - stores_before;
         }
     }
-    data_plane.device_mut().receive_tail = ReceiveTail::EveryValue;
+    data_plane.registers_mut().receive_tail = ReceiveTail::EveryValue;
     let tail = registers.read(RECEIVE_DESCRIPTOR_TAIL_REGISTER);
     let start = ticks();
     for _ in 0..STORES {

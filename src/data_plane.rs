@@ -21,12 +21,12 @@ use super::*;
 ///
 /// # Safety
 ///
-/// The data plane hands the device addresses built from [`DirectMemoryAccessRegion::bus_address`],
+/// The data plane hands the device addresses built from [`DirectMemoryAccessRegion::direct_memory_access_bus_address`],
 /// and the device reads and writes them with nothing in Rust checking. An implementation promises
 /// four things, for as long as the value lives:
 ///
 /// 1. **The bus address is where the device sees this memory.** The device's access to
-///    [`DirectMemoryAccessRegion::bus_address`] plus an offset reaches the same byte the methods
+///    [`DirectMemoryAccessRegion::direct_memory_access_bus_address`] plus an offset reaches the same byte the methods
 ///    reach at that offset, for every offset in the region, and every call returns the same
 ///    address. Under an input-output memory management unit (IOMMU) it is the IOMMU's address,
 ///    not the processor's physical one.
@@ -41,9 +41,11 @@ use super::*;
 ///    `core::mem::forget`, for example) keeps it forever.
 #[allow(unsafe_code)] // The four promises above are the contract; the crate implements nothing.
 pub unsafe trait DirectMemoryAccessRegion {
-    /// The bus address of the region's first byte: where the device sees offset 0. The data plane
-    /// reads it once, when it takes the region. Provisional name.
-    fn bus_address(&self) -> u64;
+    /// The bus address of the region's first byte: where the device sees offset 0, as an address
+    /// in the device's own address space. The data plane reads it once, when it takes the region.
+    #[doc(alias = "bus address")]
+    #[doc(alias = "dma_addr_t")]
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress;
     /// Read the little-endian `u64` at `offset`, as one volatile 64-bit load.
     fn read_u64(&self, offset: u64) -> u64;
     /// Write `value` at `offset`, little-endian, as one volatile 64-bit store.
@@ -98,7 +100,7 @@ pub enum TransmitError {
     /// Every descriptor is still the device's.
     Full,
     /// No [`DataPlane::start`] has succeeded, so the device's transmit ring is not this data
-    /// plane's. Provisional name.
+    /// plane's.
     NotStarted,
 }
 
@@ -115,17 +117,17 @@ impl core::fmt::Display for TransmitError {
 impl core::error::Error for TransmitError {}
 
 /// Why [`DataPlane::start`] refused. Either way it wrote nothing, and the data plane stays
-/// unstarted. Provisional name.
+/// unstarted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StartError {
     /// `RCTL.EN` or `TCTL.EN` was already set: the device may be walking rings at addresses the
     /// data plane did not give it, and a ring's base must not change under a running device. The
-    /// enable bits are the data plane's to set. Provisional name.
+    /// enable bits are the data plane's to set.
     DeviceRunning,
     /// `CTRL.GIO_MASTER_DISABLE` was set, as [`DataPlane::stop`] leaves it: the device cannot reach
     /// memory until a reset (as [`platform_controller_hub::sequence::global_reset`] makes) clears
-    /// it. Provisional name.
+    /// it.
     BusMasteringDisabled,
 }
 
@@ -159,7 +161,7 @@ impl core::error::Error for StartError {}
 /// const BASE: u64 = 0x1000_0000;
 /// # struct Region(Rc<RefCell<Vec<u8>>>);
 /// # // SAFETY: the simulated device, through the other `Rc`, is the only other user of the memory.
-/// # unsafe impl DirectMemoryAccessRegion for Region { fn bus_address(&self) -> u64 { BASE } fn read_u64(&self, o: u64) -> u64 { let mut w = [0; 8]; self.read_bytes(o, &mut w); u64::from_le_bytes(w) } fn write_u64(&mut self, o: u64, v: u64) { self.write_bytes(o, &v.to_le_bytes()) } fn read_bytes(&self, o: u64, out: &mut [u8]) { out.copy_from_slice(&self.0.borrow()[o as usize..][..out.len()]) } fn write_bytes(&mut self, o: u64, s: &[u8]) { self.0.borrow_mut()[o as usize..][..s.len()].copy_from_slice(s) } }
+/// # unsafe impl DirectMemoryAccessRegion for Region { fn direct_memory_access_bus_address(&self) -> memory_address_kinds::VirtualDeviceAddress { memory_address_kinds::VirtualDeviceAddress::new(BASE) } fn read_u64(&self, o: u64) -> u64 { let mut w = [0; 8]; self.read_bytes(o, &mut w); u64::from_le_bytes(w) } fn write_u64(&mut self, o: u64, v: u64) { self.write_bytes(o, &v.to_le_bytes()) } fn read_bytes(&self, o: u64, out: &mut [u8]) { out.copy_from_slice(&self.0.borrow()[o as usize..][..out.len()]) } fn write_bytes(&mut self, o: u64, s: &[u8]) { self.0.borrow_mut()[o as usize..][..s.len()].copy_from_slice(s) } }
 /// # #[derive(Debug, Default)] struct Registers { receive: u32, transmit: u32 }
 /// # impl e1000e::Tails for Registers { fn set_receive_tail(&mut self, v: u32) { self.receive = v } fn set_transmit_tail(&mut self, v: u32) { self.transmit = v } fn barrier(&mut self) {} }
 /// # impl e1000e::Hardware for Registers { fn read(&mut self, _: u32) -> u32 { 0 } fn write(&mut self, _: u32, _: u32) {} fn read_flash_status(&mut self, _: u32) -> u16 { 0 } fn delay_microseconds(&mut self, _: u64) {} fn pci_vendor_id(&mut self) -> u16 { e1000e::VENDOR_INTEL } fn note(&mut self, _: e1000e::platform_controller_hub::sequence::BringUpObservation) {} }
@@ -178,7 +180,7 @@ impl core::error::Error for StartError {}
 /// assert_eq!(data_plane.receive(&mut frame), Some(60));
 /// // One frame out: transmit descriptor 0 is filled and the tail moves past it.
 /// data_plane.transmit(&frame[..60])?;
-/// assert_eq!(data_plane.device().transmit, 1);
+/// assert_eq!(data_plane.registers().transmit, 1);
 /// let (_region, _registers) = data_plane.stop()?; // The device's DMA stopped; the region is back.
 /// # Ok(()) }
 /// ```
@@ -206,26 +208,32 @@ struct Owned<R, D> {
 /// stop mastering the bus, and `STATUS.GIO_MASTER_ENABLE` was still set when the wait ran out. The
 /// region was leaked, since the device may still write it; the registers come back here. A
 /// device in this state needs a reset (as [`platform_controller_hub::sequence::global_reset`]
-/// makes) before it is used again. Provisional name.
-#[derive(Debug)]
-pub struct DeviceDidNotStop<D> {
-    device: D,
+/// makes) before it is used again.
+pub struct StopError<D> {
+    registers: D,
 }
 
-impl<D> DeviceDidNotStop<D> {
-    /// The registers, to reset the device or report it. Provisional name.
-    pub fn into_device(self) -> D {
-        self.device
+impl<D> StopError<D> {
+    /// The registers, to reset the device or report it.
+    pub fn into_inner(self) -> D {
+        self.registers
     }
 }
 
-impl<D> core::fmt::Display for DeviceDidNotStop<D> {
+// By hand, so that the registers need not be `Debug` for the error to be.
+impl<D> core::fmt::Debug for StopError<D> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("StopError").finish_non_exhaustive()
+    }
+}
+
+impl<D> core::fmt::Display for StopError<D> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str("the device was still mastering the bus when the wait ran out")
     }
 }
 
-impl<D: core::fmt::Debug> core::error::Error for DeviceDidNotStop<D> {}
+impl<D> core::error::Error for StopError<D> {}
 
 /// Stop the device's DMA, as `e1000e_disable_pcie_master` does before a reset, and report whether
 /// it stopped. Clear `RCTL.EN` and `TCTL.EN`, so neither ring is walked further; set
@@ -315,13 +323,13 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
 
     /// A data plane that owns `region` and `device`, or both back when the region,
     /// [`layout::DIRECT_MEMORY_ACCESS_REGION_BYTES`] long from its bus address, would run past the
-    /// top of the address space. [`DataPlane::new`] without the panic. Provisional name.
+    /// top of the address space. [`DataPlane::new`] without the panic.
     ///
     /// # Errors
     ///
     /// The region and the device, untouched, when the region would wrap.
     pub fn try_new(region: R, device: D) -> Result<DataPlane<R, D>, (R, D)> {
-        let bus_address = region.bus_address();
+        let bus_address = region.direct_memory_access_bus_address().get();
         if bus_address
             .checked_add(layout::DIRECT_MEMORY_ACCESS_REGION_BYTES)
             .is_none()
@@ -356,30 +364,30 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
 
     /// The region, to read what the device wrote (a status the caller wants to see before
     /// [`DataPlane::receive`] consumes it, for example). Read-only: a write could aim a descriptor
-    /// outside the region. Provisional name.
+    /// outside the region.
     pub fn region(&self) -> &R {
         &self.owned().region
     }
 
-    /// The registers, to read what the device reports. Provisional name.
-    pub fn device(&self) -> &D {
+    /// The registers, to read what the device reports.
+    pub fn registers(&self) -> &D {
         &self.owned().device
     }
 
     /// The registers, for the work the data plane does not do (acknowledging an interrupt or
-    /// reading the link, for example). Provisional name.
-    pub fn device_mut(&mut self) -> &mut D {
+    /// reading the link, for example).
+    pub fn registers_mut(&mut self) -> &mut D {
         &mut self.owned_mut().device
     }
 
     /// Stop the device's DMA and hand back the region and the registers. Clear `RCTL.EN` and
     /// `TCTL.EN`, set `CTRL.GIO_MASTER_DISABLE` and wait, up to 80 milliseconds, for
     /// `STATUS.GIO_MASTER_ENABLE` to clear. The device is left with bus mastering disabled, and
-    /// needs a reset before it is brought up again. Provisional name.
+    /// needs a reset before it is brought up again.
     ///
     /// # Errors
     ///
-    /// [`DeviceDidNotStop`], holding the registers, when the wait runs out. The region is leaked
+    /// [`StopError`], holding the registers, when the wait runs out. The region is leaked
     /// then, never returned: the device may still write it.
     ///
     /// # Dropping and leaking
@@ -389,7 +397,7 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
     /// a device that may still write it. Leaking the data plane itself (`core::mem::forget`)
     /// leaks the region with it, which is sound for the same reason: the memory is never handed
     /// back, so nothing else can be given it while the device runs.
-    pub fn stop(mut self) -> Result<(R, D), DeviceDidNotStop<D>> {
+    pub fn stop(mut self) -> Result<(R, D), StopError<D>> {
         let Some(Owned { region, mut device }) = self.owned.take() else {
             unreachable!("taken only by stop and drop, which consume the data plane");
         };
@@ -397,7 +405,7 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
             Ok((region, device))
         } else {
             core::mem::forget(region);
-            Err(DeviceDidNotStop { device })
+            Err(StopError { registers: device })
         }
     }
 
@@ -411,7 +419,6 @@ impl<R: DirectMemoryAccessRegion, D: Tails + Hardware> DataPlane<R, D> {
     /// Of [`DataPlane::dropped`], a running count of the frames that were good but longer than
     /// the room the caller gave that [`DataPlane::receive`] call. It wraps at `u32::MAX`. A
     /// caller reads it to tell a too-small buffer from a frame the device flagged as bad.
-    /// Provisional name.
     pub fn dropped_for_lack_of_room(&self) -> u32 {
         self.dropped_for_lack_of_room
     }

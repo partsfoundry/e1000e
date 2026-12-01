@@ -68,8 +68,8 @@ struct AnyWordRegion {
 // choice and every write is dropped.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for AnyWordRegion {
-    fn bus_address(&self) -> u64 {
-        0x8000_0000
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(0x8000_0000)
     }
     fn read_u64(&self, offset: u64) -> u64 {
         if offset < layout::TRANSMIT_RING_OFFSET_BYTES && offset % 16 == 8 {

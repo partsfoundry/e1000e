@@ -104,7 +104,7 @@ request per receive buffer the data plane posts (`RECEIVE_ENTRIES - 1`, 63), wai
 gateway's replies fill the receive ring, and times draining the ring with the time-stamp counter.
 Rounds alternate between storing every value and storing only the last, after the burst; the
 data plane owns the `Tails` implementation, and the program switches it between the two through
-`DataPlane::device_mut`. A final step times 1000 stores of the value `RDT` already holds.
+`DataPlane::registers_mut`. A final step times 1000 stores of the value `RDT` already holds.
 
 Six runs with the Kernel Virtual Machine (KVM) and seven with QEMU's Tiny Code Generator
 (TCG) instead, with QEMU 10.2.1 on a 2.1 gigahertz Intel Xeon Platinum 8160 host and a
