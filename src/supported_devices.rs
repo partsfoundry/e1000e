@@ -35,7 +35,7 @@ pub(crate) const DEVICE_IDS: &[(u16, &str)] = &[
 /// workarounds this crate does not, so they stay unclaimed until a bench run proves one.
 ///
 /// ```
-/// use e1000e::{VENDOR_INTEL, is_supported_device};
+/// use e1000e_ethernet::{VENDOR_INTEL, is_supported_device};
 ///
 /// assert!(is_supported_device(VENDOR_INTEL, 0x10d3)); // the 82574L
 /// assert!(is_supported_device(VENDOR_INTEL, 0x15e3)); // an I219-LM5
@@ -48,8 +48,8 @@ pub fn is_supported_device(vendor: u16, device: u16) -> bool {
 /// What a claimed device id is, for a boot line; `None` for one this driver does not claim.
 ///
 /// ```
-/// assert_eq!(e1000e::model_name(0x15e3), Some("I219-LM5 (SPT)"));
-/// assert_eq!(e1000e::model_name(0x0d53), None);
+/// assert_eq!(e1000e_ethernet::model_name(0x15e3), Some("I219-LM5 (SPT)"));
+/// assert_eq!(e1000e_ethernet::model_name(0x0d53), None);
 /// ```
 pub fn model_name(device: u16) -> Option<&'static str> {
     DEVICE_IDS

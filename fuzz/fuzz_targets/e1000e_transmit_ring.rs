@@ -19,9 +19,9 @@
 use core::cell::Cell;
 use memory_address_kinds::VirtualDeviceAddress;
 
-use e1000e::Hardware;
-use e1000e::platform_controller_hub::sequence::BringUpObservation;
-use e1000e::{
+use e1000e_ethernet::Hardware;
+use e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation;
+use e1000e_ethernet::{
     BUFFER_BYTES, DataPlane, DirectMemoryAccessRegion, MAXIMUM_FRAME_BYTES, TRANSMIT_ENTRIES,
     TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, TransmitError, layout,
     transmit_descriptor_command_word,

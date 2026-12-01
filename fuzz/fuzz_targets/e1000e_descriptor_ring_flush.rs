@@ -15,17 +15,17 @@
 
 #![no_main]
 
-use e1000e::platform_controller_hub::flush::{
+use e1000e_ethernet::platform_controller_hub::flush::{
     DESCRIPTOR_RING_FLUSH_REQUIRED, EmptiedRings,
     FUTURE_EXTENDED_NON_VOLATILE_MEMORY_11_DISABLE_MULR_FIX, FlushSupport,
     dummy_transmit_descriptor_command_word, empty_descriptor_rings,
     receive_descriptor_control_register_value_for_flush,
 };
-use e1000e::platform_controller_hub::registers::{
+use e1000e_ethernet::platform_controller_hub::registers::{
     FUTURE_EXTENDED_NON_VOLATILE_MEMORY_11_REGISTER, RECEIVE_DESCRIPTOR_CONTROL_REGISTER,
 };
-use e1000e::platform_controller_hub::sequence::BringUpObservation;
-use e1000e::registers::{
+use e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation;
+use e1000e_ethernet::registers::{
     RECEIVE_CONTROL_REGISTER, RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_HIGH_REGISTER,
     RECEIVE_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
     RECEIVE_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_CONTROL_REGISTER,
@@ -33,7 +33,7 @@ use e1000e::registers::{
     TRANSMIT_DESCRIPTOR_BASE_PHYSICAL_ADDRESS_LOW_REGISTER,
     TRANSMIT_DESCRIPTOR_LENGTH_BYTES_REGISTER, TRANSMIT_DESCRIPTOR_TAIL_REGISTER,
 };
-use e1000e::{DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, TRANSMIT_ENTRIES, layout};
+use e1000e_ethernet::{DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, TRANSMIT_ENTRIES, layout};
 use libfuzzer_sys::fuzz_target;
 use memory_address_kinds::VirtualDeviceAddress;
 use std::cell::RefCell;

@@ -1,9 +1,9 @@
-# e1000e
+# e1000e_ethernet
 
-[![check](https://github.com/partsfoundry/e1000e/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/e1000e/actions/workflows/ci.yml?query=branch%3Amain)
-[![proofs](https://github.com/partsfoundry/e1000e/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/e1000e/actions/workflows/proofs.yml?query=branch%3Amain)
-[![license](https://img.shields.io/badge/license-%28MIT%20OR%20Apache--2.0%29%20AND%20BSD--3--Clause%20AND%20BSD--2--Clause-blue.svg)](https://github.com/partsfoundry/e1000e#license)
-[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/e1000e/blob/main/Cargo.toml)
+[![check](https://github.com/partsfoundry/e1000e_ethernet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/partsfoundry/e1000e_ethernet/actions/workflows/ci.yml?query=branch%3Amain)
+[![proofs](https://github.com/partsfoundry/e1000e_ethernet/actions/workflows/proofs.yml/badge.svg?branch=main)](https://github.com/partsfoundry/e1000e_ethernet/actions/workflows/proofs.yml?query=branch%3Amain)
+[![license](https://img.shields.io/badge/license-%28MIT%20OR%20Apache--2.0%29%20AND%20BSD--3--Clause%20AND%20BSD--2--Clause-blue.svg)](https://github.com/partsfoundry/e1000e_ethernet#license)
+[![minimum Rust version](https://img.shields.io/badge/rust-1.88%2B-blue.svg)](https://github.com/partsfoundry/e1000e_ethernet/blob/main/Cargo.toml)
 
 The logic of a driver for Intel's e1000e network controllers, the 82574L that QEMU's `-device
 e1000e` presents and the Sunrise Point I219, with no register access of its own. It holds the
@@ -25,7 +25,7 @@ Claim a device, then judge each receive descriptor's status word before trusting
 This example is a doctest, so `cargo test` runs it.
 
 ```rust
-use e1000e::{
+use e1000e_ethernet::{
     RECEIVE_STATUS_DESCRIPTOR_DONE, RECEIVE_STATUS_END_OF_PACKET, ReceiveVerdict, VENDOR_INTEL,
     is_supported_device, model_name,
     receive_verdict,

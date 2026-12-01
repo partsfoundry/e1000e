@@ -1,4 +1,4 @@
-Falsifies `e1000e::platform_controller_hub::physical_layer_device::proofs::a_paged_access_refuses_every_page_this_port_does_not_carry`.
+Falsifies `e1000e_ethernet::platform_controller_hub::physical_layer_device::proofs::a_paged_access_refuses_every_page_this_port_does_not_carry`.
 
 The defect: the plan forgets that this port carries no page from 1 to 767, so an offset on one of
 those pages is planned as an access at PHY number 2 instead of being refused.

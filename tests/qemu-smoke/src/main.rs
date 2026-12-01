@@ -2,7 +2,7 @@
 //! the controller's registers and the direct memory access (DMA) region, performs the bring-up
 //! order in `docs/bring-up.md` step by step, then sends one Address Resolution Protocol (ARP)
 //! request to QEMU's user-mode network gateway and receives its reply through
-//! [`e1000e::DataPlane`], and last stops the device and takes the region back. It prints each
+//! [`e1000e_ethernet::DataPlane`], and last stops the device and takes the region back. It prints each
 //! step to the serial port and ends QEMU with a pass or fail status. `run.sh` builds and runs it.
 
 #![no_std]
@@ -21,8 +21,8 @@ mod gateway_lookup;
 mod machine;
 mod receive_tail_cost;
 
-use e1000e::platform_controller_hub::sequence::BringUpObservation;
-use e1000e::{DataPlane, DirectMemoryAccessRegion, Hardware, Tails, layout, registers::*};
+use e1000e_ethernet::platform_controller_hub::sequence::BringUpObservation;
+use e1000e_ethernet::{DataPlane, DirectMemoryAccessRegion, Hardware, Tails, layout, registers::*};
 use machine::{EXIT_FAIL, EXIT_PASS, PciFunction, Registers, exit_qemu};
 use memory_address_kinds::VirtualDeviceAddress;
 
@@ -173,7 +173,7 @@ impl Hardware for QueueRegisters<'_> {
         }
     }
     fn pci_vendor_id(&mut self) -> u16 {
-        e1000e::VENDOR_INTEL
+        e1000e_ethernet::VENDOR_INTEL
     }
     fn note(&mut self, _note: BringUpObservation) {}
 }
@@ -204,11 +204,11 @@ fn wait_for(registers: &Registers, offset: u32, done: impl Fn(u32) -> bool, what
 #[unsafe(no_mangle)]
 extern "C" fn smoke_main() -> ! {
     say!("e1000e QEMU smoke test\n");
-    let (function, device_identifier) = machine::find_pci_function(e1000e::is_supported_device)
+    let (function, device_identifier) = machine::find_pci_function(e1000e_ethernet::is_supported_device)
         .unwrap_or_else(|| {
             fail("no supported controller on PCI bus 0");
         });
-    let model = e1000e::model_name(device_identifier).unwrap_or("?");
+    let model = e1000e_ethernet::model_name(device_identifier).unwrap_or("?");
     say!(
         "found 8086:{device_identifier:04x} {model} at 00:{:02x}.{}\n",
         function.device,
@@ -245,7 +245,7 @@ extern "C" fn smoke_main() -> ! {
         "step 10: DataPlane::start: receive ring at {receive_ring:#x}, {receive_bytes} bytes; \
          transmit ring at {transmit_ring:#x}, {transmit_bytes} bytes; {} receive buffers posted; \
          receive and transmit enabled\n",
-        e1000e::RECEIVE_ENTRIES - 1
+        e1000e_ethernet::RECEIVE_ENTRIES - 1
     );
     gateway_lookup::exchange(&mut data_plane, station);
     let transmitted = registers.read(GOOD_PACKETS_TRANSMITTED_COUNT_REGISTER);
@@ -305,9 +305,9 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
     let control = registers.read(DEVICE_CONTROL_REGISTER);
     registers.write(
         DEVICE_CONTROL_REGISTER,
-        control | e1000e::DEVICE_CONTROL_GLOBAL_RESET,
+        control | e1000e_ethernet::DEVICE_CONTROL_GLOBAL_RESET,
     );
-    let reset_clear = |value: u32| value & e1000e::DEVICE_CONTROL_GLOBAL_RESET == 0;
+    let reset_clear = |value: u32| value & e1000e_ethernet::DEVICE_CONTROL_GLOBAL_RESET == 0;
     wait_for(
         registers,
         DEVICE_CONTROL_REGISTER,
@@ -320,14 +320,14 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
     let extended = registers.read(EXTENDED_DEVICE_CONTROL_REGISTER);
     registers.write(
         EXTENDED_DEVICE_CONTROL_REGISTER,
-        extended | e1000e::EXTENDED_DEVICE_CONTROL_DRIVER_LOAD,
+        extended | e1000e_ethernet::EXTENDED_DEVICE_CONTROL_DRIVER_LOAD,
     );
     say!("step 4: driver load set\n");
     let control = registers.read(DEVICE_CONTROL_REGISTER);
     let link_bits =
-        e1000e::DEVICE_CONTROL_SET_LINK_UP | e1000e::DEVICE_CONTROL_AUTO_SPEED_DETECTION_ENABLE;
+        e1000e_ethernet::DEVICE_CONTROL_SET_LINK_UP | e1000e_ethernet::DEVICE_CONTROL_AUTO_SPEED_DETECTION_ENABLE;
     registers.write(DEVICE_CONTROL_REGISTER, control | link_bits);
-    let link_up = |value: u32| value & e1000e::DEVICE_STATUS_LINK_UP != 0;
+    let link_up = |value: u32| value & e1000e_ethernet::DEVICE_STATUS_LINK_UP != 0;
     wait_for(
         registers,
         DEVICE_STATUS_REGISTER,
@@ -335,7 +335,7 @@ fn bring_up(function: PciFunction, registers: &Registers) -> [u8; 6] {
         "the link never came up",
     );
     say!("step 5: link up\n");
-    let station = e1000e::station_mac_address_from_receive_words(
+    let station = e1000e_ethernet::station_mac_address_from_receive_words(
         registers.read(RECEIVE_MAC_ADDRESS_0_LOW_REGISTER),
         registers.read(RECEIVE_MAC_ADDRESS_0_HIGH_REGISTER),
     )
@@ -356,7 +356,7 @@ fn configure(registers: &Registers) {
     let filter = registers.read(RECEIVE_FILTER_CONTROL_REGISTER);
     registers.write(
         RECEIVE_FILTER_CONTROL_REGISTER,
-        filter & !e1000e::RECEIVE_FILTER_CONTROL_EXTENDED_DESCRIPTORS_ENABLE,
+        filter & !e1000e_ethernet::RECEIVE_FILTER_CONTROL_EXTENDED_DESCRIPTORS_ENABLE,
     );
     say!("step 8: legacy receive descriptors\n");
     for counter in [
@@ -369,15 +369,15 @@ fn configure(registers: &Registers) {
     }
     registers.write(
         RECEIVE_CONTROL_REGISTER,
-        e1000e::receive_control_register_value(),
+        e1000e_ethernet::receive_control_register_value(),
     );
     registers.write(
         TRANSMIT_CONTROL_REGISTER,
-        e1000e::transmit_control_register_value(),
+        e1000e_ethernet::transmit_control_register_value(),
     );
     registers.write(
         TRANSMIT_INTER_PACKET_GAP_REGISTER,
-        e1000e::transmit_inter_packet_gap_register_value(),
+        e1000e_ethernet::transmit_inter_packet_gap_register_value(),
     );
     say!("step 9: receive and transmit configured, still disabled\n");
 }

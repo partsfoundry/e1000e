@@ -27,17 +27,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "e1000e"
+name = "e1000e_ethernet"
 version = "0.1.0-pre.5"
 dependencies = [
  "memory_address_kinds",
 ]
 
 [[package]]
-name = "e1000e-fuzz"
+name = "e1000e_ethernet-fuzz"
 version = "0.0.0"
 dependencies = [
- "e1000e",
+ "e1000e_ethernet",
  "libfuzzer-sys",
  "memory_address_kinds",
 ]
