@@ -5,9 +5,9 @@ sentence beside it.
 
 ## 0.1.0-pre.6
 
-- Breaking: the crate is renamed from `e1000e` to `e1000e_ethernet`, before its first publication.
-  The package, the library and every path change (`use e1000e_ethernet::...`), and the repository
-  is partsfoundry/e1000e_ethernet. The pre-release tags already cut keep their names.
+- Breaking: the crate takes the name `e1000e_ethernet` in place of `e1000e`, before its first
+  publication. The package, the library and every path change (`use e1000e_ethernet::...`), and the
+  repository becomes partsfoundry/e1000e_ethernet. The pre-release tags already cut keep their names.
 - Breaking: register offsets are `u32`, as in designware_ethernet and designware_mobile_storage.
   `Hardware::read`, `write` and `read_flash_status` take an `offset: u32`, and every register
   offset constant (those in `registers`, `platform_controller_hub::registers`, the flash register
