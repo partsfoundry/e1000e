@@ -1171,6 +1171,7 @@ fn a_device_that_never_stops_keeps_its_region() {
         error.to_string(),
         "the device was still mastering the bus when the wait ran out"
     );
+    assert_eq!(std::format!("{error:?}"), "StopError { .. }");
     let _registers = error.into_inner();
     let device = simulator.borrow();
     assert_eq!((device.status_reads, device.delays), (800, 800));
