@@ -66,7 +66,7 @@ pub use control_registers::{
     transmit_inter_packet_gap_register_value,
 };
 pub use data_plane::{
-    DataPlane, DeviceDidNotStop, DirectMemoryAccessRegion, StartError, Tails, TransmitError,
+    DataPlane, DirectMemoryAccessRegion, StartError, StopError, Tails, TransmitError,
 };
 use descriptor::*;
 pub use descriptor::{
@@ -77,9 +77,10 @@ pub use descriptor::{
 };
 pub use interrupt::{
     INTERRUPT_THROTTLING_REGISTER_VALUE, RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE,
-    RECEIVE_DELAY_TIMER_REGISTER_VALUE, RECEIVE_INTERRUPT_CAUSES, acknowledge_interrupt,
-    enable_receive_interrupts,
+    RECEIVE_DELAY_TIMER_REGISTER_VALUE, RECEIVE_INTERRUPT_CAUSES, enable_receive_interrupts,
+    read_and_clear_interrupt_causes,
 };
+use memory_address_kinds::VirtualDeviceAddress;
 /// The register access the I219 sequences and the 82574L's PHY identifier read both take.
 pub use platform_controller_hub::Hardware;
 pub use supported_devices::{VENDOR_INTEL, is_supported_device, model_name};

@@ -88,7 +88,7 @@ fn a_gigabit_link_is_configured_as_freebsd_configures_it() {
         check_for_copper_link(&mut s, &mut watch),
         Ok(LinkReport::Up {
             speed: LinkSpeed::OneGigabitPerSecond,
-            is_full_duplex: true
+            full_duplex: true
         })
     );
     assert!(!watch.is_check_due());
@@ -113,7 +113,7 @@ fn a_gigabit_link_is_configured_as_freebsd_configures_it() {
     );
     assert!(
         s.notes
-            .contains(&BringUpObservation::PointerGapRaised { from: 0x10 })
+            .contains(&BringUpObservation::PointerGapRaised { previous: 0x10 })
     );
     assert_eq!(
         s.mac[&registers::FUTURE_EXTENDED_NON_VOLATILE_MEMORY_4_REGISTER],
@@ -155,7 +155,7 @@ fn a_ten_megabit_half_duplex_link_gets_the_long_gap_and_no_gigabit_settings() {
         check_for_copper_link(&mut s, &mut watch),
         Ok(LinkReport::Up {
             speed: LinkSpeed::TenMegabitsPerSecond,
-            is_full_duplex: false
+            full_duplex: false
         })
     );
     assert_eq!(
@@ -249,7 +249,7 @@ fn a_check_not_due_does_not_reach_the_hardware() {
         (s.reads.len(), s.writes.len(), s.elapsed_microseconds),
         (reads, writes, elapsed)
     );
-    watch.link_status_changed();
+    watch.note_link_status_change();
     assert!(check_for_copper_link(&mut s, &mut watch).is_ok());
     assert!(s.writes.len() > writes);
     assert_eq!(

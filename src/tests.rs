@@ -207,8 +207,8 @@ struct Region(Rc<RefCell<SimulatedDevice>>);
 // device side of the simulation, which plays the device, and the `Rc` keeps it alive.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region {
-    fn bus_address(&self) -> u64 {
-        self.0.borrow().bus_address
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(self.0.borrow().bus_address)
     }
     fn read_u64(&self, offset: u64) -> u64 {
         self.0.borrow().read_u64(offset)
@@ -538,7 +538,9 @@ fn a_region_running_past_the_top_of_the_address_space_is_refused() {
         let simulator = at(bus_address);
         match DataPlane::try_new(Region(simulator.clone()), Registers(simulator.clone())) {
             Ok(_) => panic!("a region at {bus_address:#x} was taken"),
-            Err((region, _)) => assert_eq!(region.bus_address(), bus_address),
+            Err((region, _)) => {
+                assert_eq!(region.direct_memory_access_bus_address().get(), bus_address);
+            }
         }
         assert_eq!(
             simulator.borrow().device_control,
@@ -1169,10 +1171,18 @@ fn a_device_that_never_stops_keeps_its_region() {
         error.to_string(),
         "the device was still mastering the bus when the wait ran out"
     );
-    let _registers = error.into_device();
+    let _registers = error.into_inner();
     let device = simulator.borrow();
     assert_eq!((device.status_reads, device.delays), (800, 800));
     assert!(!device.region_released, "the region was handed back");
+}
+
+/// The error is a `core::error::Error` whatever the registers are: they need not be `Debug`.
+#[test]
+fn the_stop_error_is_an_error_for_registers_that_are_not_debug() {
+    struct Opaque;
+    fn is_error<E: core::error::Error>() {}
+    is_error::<StopError<Opaque>>();
 }
 
 /// Dropping a data plane stops the device's DMA before the region goes.
@@ -1223,14 +1233,17 @@ fn forgetting_a_data_plane_leaks_its_region() {
 #[test]
 fn the_accessors_reach_the_region_and_the_registers() {
     let (simulator, mut data_plane) = started();
-    assert_eq!(data_plane.region().bus_address(), BUS_ADDRESS);
+    assert_eq!(
+        data_plane.region().direct_memory_access_bus_address().get(),
+        BUS_ADDRESS
+    );
     assert_eq!(
         data_plane.region().read_u64(layout::receive_descriptor(1)),
         BUS_ADDRESS + layout::receive_buffer(1)
     );
-    data_plane.device_mut().set_transmit_tail(3);
+    data_plane.registers_mut().set_transmit_tail(3);
     assert_eq!(simulator.borrow().transmit_tail, 3);
-    assert!(Rc::ptr_eq(&data_plane.device().0, &simulator));
+    assert!(Rc::ptr_eq(&data_plane.registers().0, &simulator));
 }
 
 /// A bus address with both halves non-zero, so a ring base written with its halves swapped, shifted

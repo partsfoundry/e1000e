@@ -17,6 +17,7 @@
 #![no_main]
 
 use core::cell::Cell;
+use memory_address_kinds::VirtualDeviceAddress;
 
 use e1000e::Hardware;
 use e1000e::platform_controller_hub::sequence::BringUpObservation;
@@ -76,8 +77,8 @@ struct Region<'a>(&'a Device);
 // side in `Device` and checks every access.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region<'_> {
-    fn bus_address(&self) -> u64 {
-        BUS_ADDRESS
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(BUS_ADDRESS)
     }
 
     fn read_u64(&self, offset: u64) -> u64 {
@@ -187,7 +188,9 @@ fuzz_target!(|data: &[u8]| {
         writable: Cell::new(None),
     };
     let mut data_plane = DataPlane::new(Region(&device), DeviceTails(&device));
-    data_plane.start().expect("a device with every register at zero starts");
+    data_plane
+        .start()
+        .expect("a device with every register at zero starts");
     device.started.set(true);
 
     let mut next_slot: u16 = 0;

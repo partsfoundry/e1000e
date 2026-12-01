@@ -59,7 +59,7 @@
 use super::physical_layer_device::{self, SoftwareFlag, registers as phy};
 use super::sequence::{BringUpObservation, Error};
 use super::{Hardware, delay_milliseconds, flush_writes, registers};
-use crate::registers as mac;
+use crate::{MAXIMUM_FRAME_BYTES, registers as mac};
 
 // `STATUS` bits (FreeBSD's `e1000_defines.h`).
 const STATUS_FULL_DUPLEX: u32 = 0x0000_0001;
@@ -140,9 +140,6 @@ const _: () = assert!(
             | 0x1fff
 );
 
-/// `ETHERMTU + ETHER_HDR_LEN + ETHER_CRC_LEN`, the frame size `em` gives the latency tolerance at
-/// the standard 1500-byte maximum transmission unit (`em_if_mtu_set` in `if_em.c`).
-pub const MAXIMUM_FRAME_SIZE_BYTES: u32 = 1518;
 /// `em_if_update_admin_status`'s wait before each check on Sunrise Point (`if_em.c`).
 pub const SUNRISE_POINT_SETTLE_MILLISECONDS: u64 = 50;
 
@@ -178,7 +175,7 @@ impl LinkWatch {
 
     /// Make the next check due: call it on a link status change interrupt (`ICR.LSC`), or when
     /// polling sees `STATUS.LU` differ from what the last check reported (`em_handle_link`).
-    pub fn link_status_changed(&mut self) {
+    pub fn note_link_status_change(&mut self) {
         self.is_check_due = true;
     }
 
@@ -235,14 +232,14 @@ pub enum LinkReport {
         /// From `STATUS`.
         speed: LinkSpeed,
         /// `STATUS.FD`.
-        is_full_duplex: bool,
+        full_duplex: bool,
     },
 }
 
 /// **`e1000_check_for_copper_link_ich8lan`, as `em_if_update_admin_status` calls it.**
 ///
 /// Call it after the bring-up has written `TCTL` and `TIPG`, because a later `TIPG` write undoes the
-/// gap it sets. Then call it on every link status change, after [`LinkWatch::link_status_changed`],
+/// gap it sets. Then call it on every link status change, after [`LinkWatch::note_link_status_change`],
 /// and periodically besides, as `em` does from its timer; a call with no check due returns
 /// [`LinkReport::NotChecked`] without touching the hardware. A due check first waits
 /// [`SUNRISE_POINT_SETTLE_MILLISECONDS`], as `em` does, so it blocks for at least that long.
@@ -272,10 +269,10 @@ pub fn check_for_copper_link(
     let link = if has_link(hardware)? {
         let status = hardware.read(mac::DEVICE_STATUS_REGISTER);
         let speed = LinkSpeed::from_status(status);
-        let is_full_duplex = status & STATUS_FULL_DUPLEX != 0;
-        configure_for_speed(hardware, speed, is_full_duplex)?;
+        let full_duplex = status & STATUS_FULL_DUPLEX != 0;
+        configure_for_speed(hardware, speed, full_duplex)?;
         configure_pointer_gap(hardware, speed)?;
-        Some((speed, is_full_duplex))
+        Some((speed, full_duplex))
     } else {
         None
     };
@@ -288,14 +285,11 @@ pub fn check_for_copper_link(
     report_latency_tolerance(hardware, watch.platform, link.map(|l| l.0))?;
     copy_k1_off_enable(hardware);
     configure_k0s_minimum_time(hardware);
-    let Some((speed, is_full_duplex)) = link else {
+    let Some((speed, full_duplex)) = link else {
         return Ok(LinkReport::Down);
     };
     watch.is_check_due = false;
-    let up = LinkReport::Up {
-        speed,
-        is_full_duplex,
-    };
+    let up = LinkReport::Up { speed, full_duplex };
     if let Err(error) = disable_energy_efficient_ethernet(hardware) {
         // FreeBSD returns here, past the collision distance; `em` ignores the result and reports
         // the link up, since the flag is already clear.
@@ -329,11 +323,8 @@ fn has_link(hardware: &mut impl Hardware) -> Result<bool, Error> {
 /// FreeBSD's gap for 10 Mbit/s half duplex, where "some parts are excessively aggressive resulting
 /// in many collisions", Sunrise Point's for full duplex below 1000 Mbit/s, and the default
 /// otherwise; with the value for the PHY's receive configuration, 0 to "reduce Rx latency".
-const fn transmit_gap_and_receive_configuration(
-    speed: LinkSpeed,
-    is_full_duplex: bool,
-) -> (u32, u16) {
-    match (speed, is_full_duplex) {
+const fn transmit_gap_and_receive_configuration(speed: LinkSpeed, full_duplex: bool) -> (u32, u16) {
+    match (speed, full_duplex) {
         (LinkSpeed::TenMegabitsPerSecond, false) => (0xff, 0),
         (LinkSpeed::OneGigabitPerSecond, _) | (_, false) => (0x08, 1),
         (_, true) => (0x0c, 1),
@@ -345,10 +336,9 @@ const fn transmit_gap_and_receive_configuration(
 fn configure_for_speed(
     hardware: &mut impl Hardware,
     speed: LinkSpeed,
-    is_full_duplex: bool,
+    full_duplex: bool,
 ) -> Result<(), Error> {
-    let (gap, receive_configuration) =
-        transmit_gap_and_receive_configuration(speed, is_full_duplex);
+    let (gap, receive_configuration) = transmit_gap_and_receive_configuration(speed, full_duplex);
     let t = hardware.read(mac::TRANSMIT_INTER_PACKET_GAP_REGISTER);
     hardware.write(
         mac::TRANSMIT_INTER_PACKET_GAP_REGISTER,
@@ -391,7 +381,10 @@ fn update_unchecked(
     change: impl FnOnce(u16) -> u16,
 ) {
     if let Err(error) = physical_layer_device::update(hardware, held, offset, change) {
-        hardware.note(BringUpObservation::LinkPhysicalLayerDeviceAccessFailed { offset, error });
+        hardware.note(BringUpObservation::LinkPhysicalLayerDeviceAccessFailed {
+            offset,
+            source: error,
+        });
     }
 }
 
@@ -413,7 +406,7 @@ fn configure_pointer_gap(hardware: &mut impl Hardware, speed: LinkSpeed) -> Resu
         if gap >= POINTER_GAP_MINIMUM {
             return Ok(());
         }
-        hardware.note(BringUpObservation::PointerGapRaised { from: gap });
+        hardware.note(BringUpObservation::PointerGapRaised { previous: gap });
         physical_layer_device::write(
             hardware,
             &f,
@@ -441,10 +434,8 @@ pub(crate) fn latency_tolerance(
     platform: PlatformLatencyTolerance,
 ) -> Result<(u16, u32), Error> {
     let megabits_per_second = i64::from(speed.megabits_per_second());
-    let buffered = (i64::from(receive_buffer_kibibytes) * 1024
-        - 2 * i64::from(MAXIMUM_FRAME_SIZE_BYTES))
-        * 8
-        * 1000;
+    let buffered =
+        (i64::from(receive_buffer_kibibytes) * 1024 - 2 * (MAXIMUM_FRAME_BYTES as i64)) * 8 * 1000;
     let mut nanoseconds = if buffered < 0 {
         0
     } else {

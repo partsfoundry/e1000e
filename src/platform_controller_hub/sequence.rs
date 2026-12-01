@@ -207,10 +207,10 @@ pub enum BringUpObservation {
         /// The optimized buffer flush/fill high water mark, in KiB of receive buffer.
         high_water_mark_kibibytes: u32,
     },
-    /// The link check raised the PHY's pointer gap to `0x18` at 1000 Mbit/s, from this value.
+    /// The link check raised the PHY's pointer gap to `0x18` at 1000 Mbit/s, from the value in `previous`.
     PointerGapRaised {
         /// Bits 11:2 of page 776, register 20, as found.
-        from: u16,
+        previous: u16,
     },
     /// A PHY access FreeBSD's link check makes without checking its result failed, at this paged
     /// offset; a failed read skips the write that would have followed.
@@ -218,7 +218,7 @@ pub enum BringUpObservation {
         /// The paged offset ([`physical_layer_device::paged_offset`]).
         offset: u32,
         /// Why.
-        error: physical_layer_device::Error,
+        source: physical_layer_device::Error,
     },
     /// Energy efficient ethernet could not be turned off after link up. The link is up anyway, as
     /// FreeBSD's `em` reports it.
@@ -360,7 +360,7 @@ pub enum AdvertisedSpeeds {
     /// 10 and 100 Mbit/s at either duplex and 1000 Mbit/s full duplex, FreeBSD's
     /// `E1000_ALL_SPEED_DUPLEX` less 1000 half duplex, which the I219 does not support.
     #[default]
-    Every,
+    All,
     /// 100 Mbit/s alone, at either duplex.
     HundredMegabitsPerSecondOnly,
     /// 10 Mbit/s alone, at either duplex.
@@ -372,7 +372,7 @@ impl AdvertisedSpeeds {
     /// gigabit bits.
     const fn capabilities(self) -> (u16, u16) {
         match self {
-            AdvertisedSpeeds::Every => (
+            AdvertisedSpeeds::All => (
                 NWAY_AR_SPEED_CAPABILITIES,
                 CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY,
             ),
@@ -1126,7 +1126,7 @@ const _: () = assert!(
 
 /// **`e1000_init_hw_ich8lan`**, the parts that are not already the kernel half's (it programs the
 /// receive address and clears the multicast table itself): `e1000_initialize_hw_bits_ich8lan`, the
-/// link setup (advertising `advertised`; a driver passes [`AdvertisedSpeeds::Every`]), the transmit
+/// link setup (advertising `advertised`; a driver passes [`AdvertisedSpeeds::All`]), the transmit
 /// write-back policy and relaxed-ordering disable. Statistics are not cleared; nothing reads them.
 ///
 /// # Errors
@@ -1157,7 +1157,7 @@ const _: () = assert!(
 ///     sequence::global_reset(hardware, 1000)?;
 ///     // Here: mask interrupts, tell firmware a driver has the device, read the station address
 ///     // and clear the multicast table.
-///     sequence::initialize_hardware(hardware, sequence::AdvertisedSpeeds::Every)?;
+///     sequence::initialize_hardware(hardware, sequence::AdvertisedSpeeds::All)?;
 ///     // Here: the receive and transmit controls, still disabled. Then `DataPlane::new` and
 ///     // `start`, which programs the rings and enables both; `is_link_up` waits after this.
 ///     sequence::transmit_errata(hardware);
@@ -1268,8 +1268,8 @@ const _: () = assert!(
         && MII_CR_AUTO_NEG_EN & MII_CR_RESTART_AUTO_NEG == 0
         && CR_1000_MEGABITS_HALF_DUPLEX_CAPABILITY & CR_1000_MEGABITS_FULL_DUPLEX_CAPABILITY == 0
         && (NWAY_AR_ASYMMETRIC_PAUSE_DIRECTION | NWAY_AR_PAUSE) & NWAY_AR_SPEED_CAPABILITIES == 0
-        && AdvertisedSpeeds::Every.capabilities().0 & !NWAY_AR_SPEED_CAPABILITIES == 0
-        && AdvertisedSpeeds::Every.capabilities().1 & !CR_1000_MEGABITS_CAPABILITIES == 0
+        && AdvertisedSpeeds::All.capabilities().0 & !NWAY_AR_SPEED_CAPABILITIES == 0
+        && AdvertisedSpeeds::All.capabilities().1 & !CR_1000_MEGABITS_CAPABILITIES == 0
         && AdvertisedSpeeds::HundredMegabitsPerSecondOnly
             .capabilities()
             .0
@@ -1703,7 +1703,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_AUTONEGOTIATION_ADVERTISEMENT_REGISTER,
             0x0c01,
         );
-        initialize_hardware(&mut s, AdvertisedSpeeds::Every).unwrap();
+        initialize_hardware(&mut s, AdvertisedSpeeds::All).unwrap();
         assert_eq!(
             mac(&s, mac::EXTENDED_DEVICE_CONTROL_REGISTER),
             0x0052_0000,
@@ -1805,7 +1805,7 @@ mod tests {
             physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_CONTROL_REGISTER,
             0x1200,
         );
-        initialize_hardware(&mut s, AdvertisedSpeeds::Every).unwrap();
+        initialize_hardware(&mut s, AdvertisedSpeeds::All).unwrap();
         assert_eq!(
             mac(&s, registers::TRANSMIT_ARBITRATION_COUNT_1_REGISTER),
             0x4500_00ff,

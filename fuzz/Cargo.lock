@@ -29,6 +29,9 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "e1000e"
 version = "0.1.0-pre.5"
+dependencies = [
+ "memory_address_kinds",
+]
 
 [[package]]
 name = "e1000e-fuzz"
@@ -36,6 +39,7 @@ version = "0.0.0"
 dependencies = [
  "e1000e",
  "libfuzzer-sys",
+ "memory_address_kinds",
 ]
 
 [[package]]
@@ -80,6 +84,11 @@ dependencies = [
  "arbitrary",
  "cc",
 ]
+
+[[package]]
+name = "memory_address_kinds"
+version = "0.1.0"
+source = "git+https://github.com/partsfoundry/memory_address_kinds?rev=15bc377ed2e6abf1d6ecefaaddfb3003a3a23f90#15bc377ed2e6abf1d6ecefaaddfb3003a3a23f90"
 
 [[package]]
 name = "r-efi"

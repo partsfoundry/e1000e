@@ -13,6 +13,7 @@ use e1000e::{
     DataPlane, DirectMemoryAccessRegion, Hardware, RECEIVE_ENTRIES, RECEIVE_STATUS_DESCRIPTOR_DONE,
     RECEIVE_STATUS_END_OF_PACKET, TRANSMIT_STATUS_DESCRIPTOR_DONE, Tails, VENDOR_INTEL, layout,
 };
+use memory_address_kinds::VirtualDeviceAddress;
 
 /// Where the region sits in the device's view of memory.
 const BUS_ADDRESS: u64 = 0x1000_0000;
@@ -41,8 +42,8 @@ struct Region(Memory);
 // no real device is given `BUS_ADDRESS`.
 #[allow(unsafe_code)]
 unsafe impl DirectMemoryAccessRegion for Region {
-    fn bus_address(&self) -> u64 {
-        BUS_ADDRESS
+    fn direct_memory_access_bus_address(&self) -> VirtualDeviceAddress {
+        VirtualDeviceAddress::new(BUS_ADDRESS)
     }
     fn read_u64(&self, offset: u64) -> u64 {
         read_u64(&self.0, offset)
@@ -103,7 +104,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ]));
     let mut data_plane = DataPlane::new(Region(Rc::clone(&memory)), Registers::default());
     data_plane.start()?;
-    assert_eq!(data_plane.device().receive, u32::from(RECEIVE_ENTRIES - 1));
+    assert_eq!(
+        data_plane.registers().receive,
+        u32::from(RECEIVE_ENTRIES - 1)
+    );
 
     // The device receives a 60-byte frame into descriptor 0: it reads the buffer address the
     // driver posted, writes the bytes there, then writes the length and status back.
@@ -120,7 +124,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("the device wrote a frame, and receive found none")?;
     assert_eq!(&out[..length], &frame[..]);
     assert_eq!(
-        data_plane.device().receive,
+        data_plane.registers().receive,
         0,
         "descriptor 0 is handed back as the new tail"
     );
@@ -129,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Send a frame: the driver fills transmit descriptor 0 and moves the tail past it.
     let reply = [0xffu8; 42];
     data_plane.transmit(&reply)?;
-    assert_eq!(data_plane.device().transmit, 1);
+    assert_eq!(data_plane.registers().transmit, 1);
     let descriptor = layout::transmit_descriptor(0);
     let sent_from = (read_u64(&memory, descriptor) - BUS_ADDRESS) as usize;
     assert_eq!(memory.borrow()[sent_from..sent_from + reply.len()], reply);
