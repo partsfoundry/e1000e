@@ -1158,6 +1158,10 @@ fn stop_keeps_bus_master_disable_that_is_already_set() {
 /// A device whose requests never finish keeps its region: `stop` waits the whole 80 milliseconds,
 /// leaks the region and hands back only the registers.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "leaks the region on purpose, which Miri reports as a leak"
+)]
 fn a_device_that_never_stops_keeps_its_region() {
     use std::string::ToString;
 
@@ -1208,6 +1212,10 @@ fn dropping_a_data_plane_stops_the_device_before_releasing_the_region() {
 
 /// Dropping a data plane whose device never stops leaks the region instead of releasing it.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "leaks the region on purpose, which Miri reports as a leak"
+)]
 fn dropping_a_data_plane_whose_device_never_stops_leaks_the_region() {
     let (simulator, data_plane) = started();
     running(&simulator);
@@ -1221,6 +1229,10 @@ fn dropping_a_data_plane_whose_device_never_stops_leaks_the_region() {
 /// Leaking a data plane leaks its region too: nothing stops the device, and nothing releases the
 /// memory it may still write.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "leaks the region on purpose, which Miri reports as a leak"
+)]
 fn forgetting_a_data_plane_leaks_its_region() {
     let (simulator, data_plane) = started();
     running(&simulator);
