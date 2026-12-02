@@ -8,14 +8,14 @@
 # `const _: () = assert!` beside the code checks that wherever both are constants. A line that
 # leans on something the compiler cannot check says what.
 #
-# Census of the last full run: 836 mutants, of which 742 were caught, 27 did not build and 67
-# survived. Each of the 67 survivors falls under one line below.
+# Census of the last full run: 1108 mutants, of which 964 were caught, 50 did not build and 94
+# survived. Each of the 94 survivors falls under one line below.
 
 src/control_registers.rs:95 # RCTL's broadcast and strip-CRC bits share no bit (asserted beside it)
 src/control_registers.rs:121 # TCTL's pad, collision threshold and distance fields share no bit (asserted beside it)
 src/control_registers.rs:135 # TIPG's three gap fields share no bit (asserted beside it)
-src/data_plane.rs:476 # start refused a device with RCTL.EN set, so the bit is clear here and | and ^ set it alike
-src/data_plane.rs:480 # start refused a device with TCTL.EN set, so the bit is clear here and | and ^ set it alike
+src/data_plane.rs:483 # start refused a device with RCTL.EN set, so the bit is clear here and | and ^ set it alike
+src/data_plane.rs:487 # start refused a device with TCTL.EN set, so the bit is clear here and | and ^ set it alike
 src/descriptor.rs:37 # 1 >> 0 and 1 << 0 are both 1
 src/descriptor.rs:49 # the five frame error bits are distinct single bits (asserted beside them)
 src/descriptor.rs:55 # the three transmit command bits are distinct single bits (asserted beside them)
@@ -23,27 +23,27 @@ src/descriptor.rs:68 # 1 >> 0 and 1 << 0 are both 1
 src/descriptor.rs:123 # a u16 length and the command byte at bit 24 share no bit (asserted beside it)
 src/interrupt.rs:18 # RXT0 and RXDMT0 are distinct single bits (asserted beside them)
 src/interrupt.rs:19 # RXDMT0 and RXO are distinct single bits (asserted beside them)
-src/platform_controller_hub/flush.rs:41 # the 512-byte length and the insert-FCS bit at bit 25 share no bit (asserted beside it)
-src/platform_controller_hub/flush.rs:70 # the masked register, the two thresholds and the granularity bit share no bit (asserted beside it)
-src/platform_controller_hub/link.rs:286 # the 8-microsecond beacon duration lands inside the field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:312 # collision distance 63 at bit 12 lands inside the field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:355 # each of the three gaps lands inside the IPGT field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:374 # both clock gate timers land inside the field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:421 # the minimum pointer gap at bit 2 lands inside the field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:448 # at a buffered count of zero both branches give 0 (0 / speed is 0)
-src/platform_controller_hub/link.rs:455 # no step lands on exactly 1023 for any receive buffer PBA can hold (0 to 0xFFFF KiB) at any of the three speeds, found by trying each; a value of 1023 is the only one < and <= part on
-src/platform_controller_hub/link.rs:462 # the value is at most 1023 when the loop ends, below the scale at bit 10 (the field widths are asserted beside them)
-src/platform_controller_hub/link.rs:463 # when the two platform limits are equal either one is the maximum
-src/platform_controller_hub/link.rs:502 # the two requirement bits, 31 and 15, share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:511 # the requirement bits and the send bit share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:512 # the send bit and the 13-bit encoding share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:513 # the 13-bit encoding and its copy at bit 16 share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:518 # the high water mark is at most 31, checked in latency_tolerance, and lands inside the field the word just masked out
-src/platform_controller_hub/link.rs:523 # the two sideband control bits share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:539 # one side keeps only the K1-off bit and the other clears it, so the two share no bit
-src/platform_controller_hub/link.rs:552 # the K0s minimum time lands inside the field the word just masked out (asserted beside it)
-src/platform_controller_hub/link.rs:560 # the offset field and the read enable share no bit (asserted beside them)
-src/platform_controller_hub/link.rs:571 # the offset field above bit 15 and the u16 data share no bit (asserted beside them)
+src/platform_controller_hub/flush.rs:43 # the 512-byte length and the insert-FCS bit at bit 25 share no bit (asserted beside it)
+src/platform_controller_hub/flush.rs:72 # the masked register, the two thresholds and the granularity bit share no bit (asserted beside it)
+src/platform_controller_hub/link.rs:283 # the 8-microsecond beacon duration lands inside the field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:306 # collision distance 63 at bit 12 lands inside the field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:345 # each of the three gaps lands inside the IPGT field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:364 # both clock gate timers land inside the field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:414 # the minimum pointer gap at bit 2 lands inside the field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:439 # at a buffered count of zero both branches give 0 (0 / speed is 0)
+src/platform_controller_hub/link.rs:446 # no step lands on exactly 1023 for any receive buffer PBA can hold (0 to 0xFFFF KiB) at any of the three speeds, found by trying each; a value of 1023 is the only one < and <= part on
+src/platform_controller_hub/link.rs:453 # the value is at most 1023 when the loop ends, below the scale at bit 10 (the field widths are asserted beside them)
+src/platform_controller_hub/link.rs:454 # when the two platform limits are equal either one is the maximum
+src/platform_controller_hub/link.rs:493 # the two requirement bits, 31 and 15, share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:502 # the requirement bits and the send bit share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:503 # the send bit and the 13-bit encoding share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:504 # the 13-bit encoding and its copy at bit 16 share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:509 # the high water mark is at most 31, checked in latency_tolerance, and lands inside the field the word just masked out
+src/platform_controller_hub/link.rs:514 # the two sideband control bits share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:530 # one side keeps only the K1-off bit and the other clears it, so the two share no bit
+src/platform_controller_hub/link.rs:543 # the K0s minimum time lands inside the field the word just masked out (asserted beside it)
+src/platform_controller_hub/link.rs:551 # the offset field and the read enable share no bit (asserted beside them)
+src/platform_controller_hub/link.rs:562 # the offset field above bit 15 and the u16 data share no bit (asserted beside them)
 src/platform_controller_hub/non_volatile_memory.rs:99 # 1 >> 0 and 1 << 0 are both 1
 src/platform_controller_hub/non_volatile_memory.rs:117 # 1 >> 0 and 1 << 0 are both 1
 src/platform_controller_hub/non_volatile_memory.rs:196 # the mutant is the second |: FLASH_CYCLE_ERROR & DIRECT_ACCESS_ERROR is zero, which leaves the status as just read, and every error bit set in it is already written back as one and so cleared; FLASH_CYCLE_ERROR ^ DIRECT_ACCESS_ERROR, two distinct bits, is their |
