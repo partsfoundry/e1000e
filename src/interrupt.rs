@@ -29,7 +29,8 @@ const _: () = assert!(
 );
 
 /// **`ITR`, 488 units of 256 ns: at least 124.9 µs between interrupts, so at most 8,004 a
-/// second.** OpenBSD's `DEFAULT_ITR` (`MAX_INTS_PER_SEC`, `if_em.h`); FreeBSD's `EM_INTS_DEFAULT`.
+/// second.** OpenBSD's `DEFAULT_ITR` (`if_em.h`), which that header computes from a rate of 8,000
+/// interrupts a second; FreeBSD's `EM_INTS_DEFAULT`.
 ///
 /// - At 1000 Mbit/s a full-size frame takes 12.3 µs on the wire (1,538 bytes with preamble and
 ///   gap), so one interrupt covers about 10 frames and leaves 54 of the 64 receive descriptors
