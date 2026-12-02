@@ -77,8 +77,8 @@ pub unsafe trait DirectMemoryAccessRegion {
 /// for: on `x86_64` a compiler fence (`core::sync::atomic::compiler_fence`) is enough, since the
 /// processor keeps stores in order and loads in order; on `aarch64` it is `dmb osh` (the Arm
 /// Architecture Reference Manual's `DMB OSHST` and `DMB OSHLD` are its store and load halves); on
-/// `riscv64` it is `fence iorw, iorw` (the RISC-V unprivileged ISA's `FENCE` with every device and
-/// memory access in both sets; `fence w, o` and `fence r, r` are the narrower halves).
+/// `riscv64` it is `fence iorw, iorw`, every device and memory access in both sets, wider than the
+/// `fence w,w`, `fence r,r` and `fence rw,rw` that OpenBSD's `riscv64` `atomic.h` uses for memory.
 pub trait Tails {
     /// Write the receive tail (`RDT`), as one volatile 32-bit store, now or held back to a later
     /// store of a newer value.

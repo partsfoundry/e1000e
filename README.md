@@ -114,8 +114,8 @@ and PHY workaround sequences, and transmit descriptor status. No model checker c
 ## Sources
 
 The offsets, bits, descriptor layouts and control words are OpenBSD's `sys/dev/pci/if_em_hw.h`
-(rev 1.104), and the device ids are OpenBSD's `sys/dev/pci/pcidevs` (rev 1.2147), each value checked
-against them on 2026-12-02 (UTC). FreeBSD's BSD-licensed `sys/dev/e1000/` is the cross-check:
+(rev 1.104), and the device ids are OpenBSD's `sys/dev/pci/pcidevs` (rev 1.2147); every value
+agrees with them. FreeBSD's BSD-licensed `sys/dev/e1000/` is the cross-check:
 `e1000_regs.h`, and the SPT (Sunrise Point) class of `e1000_api.c`, which OpenBSD's
 `em_set_mac_type` (`if_em_hw.c`) matches as `em_pch_spt`. That class holds every I219 id the crate
 claims and two Comet Lake ids (`0x0d53`, `0x0d55`) the crate does not claim. Intel's 8254x Software

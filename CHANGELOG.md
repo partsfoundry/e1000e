@@ -11,7 +11,7 @@ sentence beside it.
   old value had no source among them. At 1000 Mbit/s one interrupt now covers about 10 full-size
   frames of the 64 receive descriptors, and the latency it can add is at most 124.9 µs. The
   register facts, device ids and control words cite OpenBSD's `if_em_hw.h` and `pcidevs`; every
-  value was checked against them and none changed.
+  value agrees with them, and none changed.
 - Breaking: the crate takes the name `e1000e_ethernet` in place of `e1000e`, before its first
   publication. The package, the library and every path change (`use e1000e_ethernet::...`), and the
   repository becomes partsfoundry/e1000e_ethernet. The pre-release tags already cut keep their names.
@@ -31,7 +31,8 @@ sentence beside it.
   `receive`, `transmit` and `can_transmit` no longer take them. `try_new` gives both back when the
   region would run past the top of the address space. `DataPlane::stop` switches receive and
   transmit off, sets bus master disable and waits up to 80 milliseconds for the device to stop
-  mastering the bus, as FreeBSD's and Linux's `disable_pcie_master` do. It then returns the region
+  mastering the bus, as OpenBSD's `em_disable_pciex_master` and FreeBSD's
+  `e1000_disable_pcie_master_generic` do. It then returns the region
   and the registers. Its error is `StopError`, and the device keeps the region, leaked, when
   it never stops. Dropping a data plane does the same. `region`, `registers` and `registers_mut` reach what it
   owns. `flush::empty_descriptor_rings` borrows the region in place of a transmit ring address

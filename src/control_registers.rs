@@ -163,8 +163,8 @@ pub fn station_mac_address_from_receive_words(
 }
 
 /// **Is the link up?** One read of Device Status (`STATUS`, [`crate::registers::DEVICE_STATUS_REGISTER`])
-/// and its [`DEVICE_STATUS_LINK_UP`] bit, the check FreeBSD's `e1000_check_for_copper_link_generic`
-/// and OpenBSD's `em_update_link_status` (`if_em.c`) begin with.
+/// and its [`DEVICE_STATUS_LINK_UP`] bit, the check OpenBSD's `em_update_link_status` (`if_em.c`)
+/// begins with.
 ///
 /// ```
 /// use e1000e_ethernet::{DEVICE_STATUS_LINK_UP, Hardware, is_link_up, platform_controller_hub::sequence};

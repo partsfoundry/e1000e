@@ -49,8 +49,8 @@ pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 488;
 pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
 /// **`RADV`, 0: inert**, because the absolute timer only caps a delay that
-/// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (FreeBSD's `EM_RADV`: "Useful only
-/// if `EM_RDTR` is non-zero", `if_em.h`).
+/// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (OpenBSD's and FreeBSD's `EM_RADV`:
+/// "Useful only if `EM_RDTR` is non-zero", `if_em.h`; OpenBSD skips the write when it is 0).
 /// Writing 0 rather than an inert nonzero value says so on the register. Adds no latency or
 /// interrupts at 1000 or 100 Mbit/s.
 pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;

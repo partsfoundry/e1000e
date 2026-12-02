@@ -143,13 +143,15 @@ pub const MULTICAST_TABLE_ARRAY_REGISTER: u32 = 0x0_5200;
 #[doc(alias = "MTA_ENTRIES")]
 #[doc(alias = "dwords")]
 pub const MULTICAST_TABLE_ARRAY_ENTRIES: u64 = 1 << 7;
-/// **Receive Address Low** (OpenBSD's `E1000_RAL(0)`, `sys/dev/pci/if_em_hw.h`). Entry 0: the MAC address's first
+/// **Receive Address Low** (FreeBSD's `E1000_RAL(0)`, `sys/dev/e1000/e1000_regs.h`; OpenBSD's `E1000_RA`,
+/// `sys/dev/pci/if_em_hw.h`, is the array it starts). Entry 0: the MAC address's first
 /// four octets.
 #[doc(alias = "receive address low")]
 #[doc(alias = "E1000_RAL")]
 #[doc(alias = "RAL0")]
 pub const RECEIVE_MAC_ADDRESS_0_LOW_REGISTER: u32 = 0x0_5400;
-/// **Receive Address High** (OpenBSD's `E1000_RAH(0)`, `sys/dev/pci/if_em_hw.h`). Entry 0: the last two octets, and
+/// **Receive Address High** (FreeBSD's `E1000_RAH(0)`, `sys/dev/e1000/e1000_regs.h`; four bytes past
+/// OpenBSD's `E1000_RA`). Entry 0: the last two octets, and
 /// [`super::RECEIVE_MAC_ADDRESS_HIGH_VALID`].
 #[doc(alias = "receive address high")]
 #[doc(alias = "E1000_RAH")]
