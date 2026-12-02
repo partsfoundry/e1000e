@@ -185,6 +185,9 @@ then was 46cf612d (2026-08-30). The author copied the notice of `if_em.c` and `i
   and 35780 transmitted, with no CRC errors and none missed. Only the simulator, which is this
   crate's reading of FreeBSD, checks other I219 parts.
 - Legacy descriptors on the I219 are an assumption from the 8254x lineage.
+- CI does not run the three fuzz targets in `fuzz/`. A crash input would be public before its fix, so the weekly run
+  fuzzes only crates that ship no `unsafe`, and `DirectMemoryAccessRegion` is an `unsafe trait` here. Run
+  each by hand: `cargo +nightly fuzz run <target>`, with the names from `cargo fuzz list`.
 
 ## Minimum Rust version
 
