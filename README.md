@@ -113,20 +113,21 @@ and PHY workaround sequences, and transmit descriptor status. No model checker c
 
 ## Sources
 
-The author read offsets, bits, descriptor layouts and device ids on 2026-10-04 (UTC) instead of
-recalling them. The sources were Linux's `drivers/net/ethernet/intel/e1000e/regs.h`, `defines.h`
-and `hw.h`. The author cross-checked them the same day against FreeBSD's BSD-licensed
-`sys/dev/e1000/`: `e1000_regs.h`, and the SPT (Sunrise Point) class of `e1000_api.c`. That class
-holds every I219 id the crate claims and two Comet Lake ids (`0x0d53`, `0x0d55`) the crate does not
-claim. The crate copies no Linux code.
+The offsets, bits, descriptor layouts and control words are OpenBSD's `sys/dev/pci/if_em_hw.h`
+(rev 1.104), and the device ids are OpenBSD's `sys/dev/pci/pcidevs` (rev 1.2147); every value
+agrees with them. FreeBSD's BSD-licensed `sys/dev/e1000/` is the cross-check:
+`e1000_regs.h`, and the SPT (Sunrise Point) class of `e1000_api.c`, which OpenBSD's
+`em_set_mac_type` (`if_em_hw.c`) matches as `em_pch_spt`. That class holds every I219 id the crate
+claims and two Comet Lake ids (`0x0d53`, `0x0d55`) the crate does not claim. Intel's 8254x Software
+Developer's Manual (317453, revision 4.0) describes the registers the 82574L shares with that family.
 
 QEMU's `hw/net/e1000e_core.c` and `hw/net/e1000x_common.c` say what the emulated 82574L does with
 them. QEMU uses legacy descriptors unless software sets `RFCTL.EXTEN`, and it receives only with
 `RCTL.EN`, link up and bus mastering.
 
 The receive interrupt moderation values (`INTERRUPT_THROTTLING_REGISTER_VALUE` and the two
-receive delay timers) cite the defaults of FreeBSD's `if_em.h` and Linux's `e1000e/param.c` as facts; the
-crate copies the code of neither.
+receive delay timers) cite the defaults of OpenBSD's and FreeBSD's `if_em.h` as facts; the crate
+copies the code of neither.
 
 The author did not read Intel's own I219 datasheet. Where the I219 likely differs from the 82574L,
 the item says so.

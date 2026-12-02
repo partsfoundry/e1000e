@@ -28,31 +28,32 @@ const _: () = assert!(
         == RECEIVE_INTERRUPT_CAUSES
 );
 
-/// **`ITR`, 195 units of 256 ns: at least 49.9 µs between interrupts, so at most 20,032 a
-/// second.** Linux's `e1000e` starts at 20,000 a second (`InterruptThrottleRate`, `param.c`).
+/// **`ITR`, 488 units of 256 ns: at least 124.9 µs between interrupts, so at most 8,004 a
+/// second.** OpenBSD's `DEFAULT_ITR` (`if_em.h`), which that header computes from a rate of 8,000
+/// interrupts a second; FreeBSD's `EM_INTS_DEFAULT`.
 ///
 /// - At 1000 Mbit/s a full-size frame takes 12.3 µs on the wire (1,538 bytes with preamble and
-///   gap), so one interrupt covers about 4 frames and leaves 60 of the 64 receive descriptors
-///   free. FreeBSD's 8,000 a second (`EM_INTS_DEFAULT`, `if_em.h`) would cover about 10.
-/// - At 100 Mbit/s a full-size frame takes 123 µs, longer than the interval, so the throttle holds
-///   no full-size frame back and each gets its own interrupt, about 8,100 a second.
-/// - The latency it adds is at most 49.9 µs, and only to a frame that arrives within 49.9 µs of
+///   gap), so one interrupt covers about 10 frames and leaves 54 of the 64 receive descriptors
+///   free.
+/// - At 100 Mbit/s a full-size frame takes 123 µs, just under the interval, so back-to-back
+///   full-size frames come about one to an interrupt, at most 8,004 a second.
+/// - The latency it adds is at most 124.9 µs, and only to a frame that arrives within 124.9 µs of
 ///   the last interrupt. A frame after a quiet wire interrupts at once.
-#[doc(alias = "InterruptThrottleRate")]
-pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 195;
+#[doc(alias = "DEFAULT_ITR")]
+pub const INTERRUPT_THROTTLING_REGISTER_VALUE: u32 = 488;
 
 /// **`RDTR`, 0: the receive timer cause rises as each frame is written back.** `ITR` alone bounds
-/// the interrupt rate, so the packet timer would only add its own delay, up to 67 ms. Linux's
-/// `e1000e` (`RxIntDelay`, `param.c`) and FreeBSD's `em` (`EM_RDTR`, `if_em.h`) both default to 0
-/// and both warn that a nonzero value can hang the device. Adds no latency at 1000 or 100 Mbit/s.
-#[doc(alias = "RxIntDelay")]
+/// the interrupt rate, so the packet timer would only add its own delay, up to 67 ms. OpenBSD's
+/// and FreeBSD's `em` (`EM_RDTR`, `if_em.h`) both default to 0 and warn that a nonzero value can
+/// hang the device. Adds no latency at 1000 or 100 Mbit/s.
+#[doc(alias = "EM_RDTR")]
 pub const RECEIVE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
 /// **`RADV`, 0: inert**, because the absolute timer only caps a delay that
-/// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (FreeBSD's `EM_RADV`: "Useful only
-/// if `EM_RDTR` is non-zero", `if_em.h`).
-/// Writing 0 rather than Linux's inert 8 says so on the register. Adds no latency or interrupts at
-/// 1000 or 100 Mbit/s.
+/// [`RECEIVE_DELAY_TIMER_REGISTER_VALUE`] starts, and that is 0 (OpenBSD's and FreeBSD's `EM_RADV`:
+/// "Useful only if `EM_RDTR` is non-zero", `if_em.h`; OpenBSD skips the write when it is 0).
+/// Writing 0 rather than an inert nonzero value says so on the register. Adds no latency or
+/// interrupts at 1000 or 100 Mbit/s.
 pub const RECEIVE_ABSOLUTE_DELAY_TIMER_REGISTER_VALUE: u32 = 0;
 
 /// **Set the moderation registers, then unmask [`RECEIVE_INTERRUPT_CAUSES`].** Call it last in
@@ -160,6 +161,23 @@ mod tests {
                     RECEIVE_INTERRUPT_CAUSES
                 ),
             ]
+        );
+    }
+
+    /// OpenBSD's `DEFAULT_ITR` is `1000000000/(MAX_INTS_PER_SEC * 256)` with `MAX_INTS_PER_SEC`
+    /// 8,000 (`if_em.h`), in C's integer division: 488 units of 256 ns.
+    #[test]
+    fn the_throttle_is_openbsds_default_of_eight_thousand_a_second() {
+        const MAXIMUM_INTERRUPTS_PER_SECOND: u32 = 8_000;
+        assert_eq!(
+            INTERRUPT_THROTTLING_REGISTER_VALUE,
+            1_000_000_000 / (MAXIMUM_INTERRUPTS_PER_SECOND * 256)
+        );
+        assert_eq!(INTERRUPT_THROTTLING_REGISTER_VALUE, 488);
+        // The interval is 124,928 ns, so the rate stays at or under 8,004 a second.
+        assert_eq!(
+            1_000_000_000 / (INTERRUPT_THROTTLING_REGISTER_VALUE * 256),
+            8_004
         );
     }
 }

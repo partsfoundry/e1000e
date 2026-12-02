@@ -4,7 +4,8 @@
 /// Intel's Peripheral Component Interconnect (PCI) vendor id.
 pub const VENDOR_INTEL: u16 = 0x8086;
 
-/// The device ids this driver claims, with what each is. Read from Linux's `hw.h` on 2026-10-04.
+/// The device ids this driver claims, with what each is, as OpenBSD's `sys/dev/pci/pcidevs` lists them;
+/// the generation in brackets comes from FreeBSD's `E1000_DEV_ID_PCH_*` names (`e1000_hw.h`).
 /// Private: [`is_supported_device`] and [`model_name`] answer what a probe asks, so the table can
 /// grow a field (the family a caller branches on, say) without breaking a caller.
 ///

@@ -14,7 +14,7 @@ extend-ignore-identifiers-re = ["^[A-Z]+_SMELTER_(APP_ID|PRIVATE_KEY)$"]
 
 [default.extend-words]
 # Intel's `RFCTL.EXTEN` (extended receive descriptors), the bit this crate clears so the controller
-# writes the legacy format. Linux's `defines.h` spells it `E1000_RFCTL_EXTEN`.
+# writes the legacy format. OpenBSD's `if_em_hw.h` spells it `E1000_RFCTL_EXTEN`.
 EXTEN = "EXTEN"
 
 [files]

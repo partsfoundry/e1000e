@@ -11,7 +11,7 @@
 //! move frames; starting and stopping the device takes four registers in the first page of base
 //! address register 0 (BAR0) as well, which a stack half reaches itself or asks the kernel half to
 //! write. The register facts
-//! come from Linux's `regs.h`, `defines.h` and `hw.h` for the 82574L and from FreeBSD's Intel
+//! come from OpenBSD's `if_em_hw.h` and `pcidevs` for the 82574L and from FreeBSD's Intel
 //! shared code for the I219 ([`platform_controller_hub`]).
 //!
 //! The crate has one `unsafe` item, the [`DirectMemoryAccessRegion`] trait, whose implementation
@@ -39,7 +39,7 @@ struct ReadmeDoctests;
 #[doc(alias = "pch")]
 pub mod platform_controller_hub;
 
-/// Register offsets in base address register 0 (BAR0). Read from Linux's `regs.h`; queue 0 only.
+/// Register offsets in base address register 0 (BAR0). Read from OpenBSD's `if_em_hw.h`; queue 0 only.
 pub mod registers;
 
 /// Offsets inside the DMA region, which the driver allocates contiguous and confines whole.

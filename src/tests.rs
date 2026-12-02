@@ -701,9 +701,9 @@ fn the_control_words_carry_the_bits_the_device_needs() {
 
 /// The three control words as whole values, so a field that lands at the wrong shift is caught
 /// as well as a stray enable bit. `TCTL`: `PSP`, `CT` 15 at bit 4, `COLD` 63 at bit 12. `TIPG`:
-/// `IPGT` 8, `IPGR1` 8 at bit 10, `IPGR2` 6 at bit 20 (Linux's `DEFAULT_82543_TIPG_*`).
+/// `IPGT` 8, `IPGR1` 8 at bit 10, `IPGR2` 6 at bit 20 (OpenBSD's `DEFAULT_82543_TIPG_*`).
 #[test]
-fn the_control_words_are_linuxs_values_exactly() {
+fn the_control_words_are_the_documented_values_exactly() {
     assert_eq!(receive_control_register_value(), 0x0400_8000);
     assert_eq!(transmit_control_register_value(), 0x0003_f0f8);
     assert_eq!(

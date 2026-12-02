@@ -67,18 +67,18 @@ pub unsafe trait DirectMemoryAccessRegion {
 /// descriptor it has handed back, so a later value covers every earlier one: an implementation may
 /// keep only the newest and store it later, after a [`Tails::barrier`]. The descriptors it covers
 /// stay the driver's until that store, so the store must come before the caller waits for more
-/// frames, or the device runs out of descriptors and drops what arrives. Linux's e1000e driver
-/// does the same: `e1000_alloc_rx_buffers` writes `RDT` once per 16 buffers it refills. Under
+/// frames, or the device runs out of descriptors and drops what arrives. OpenBSD's `em` does the
+/// same: `em_rxrefill_locked` (`if_em.c`) writes `RDT` once per batch `em_rxfill` refills. Under
 /// QEMU, one store per burst of 15 frames instead of one per frame drains the burst 15 to 19 times
 /// faster with the Kernel Virtual Machine (KVM) and 3 to 7 times faster without it;
 /// [`docs/qemu.md`](https://github.com/partsfoundry/e1000e_ethernet/blob/main/docs/qemu.md) has the measurement.
 ///
 /// [`Tails::barrier`] orders the region against the device on every architecture the crate builds
 /// for: on `x86_64` a compiler fence (`core::sync::atomic::compiler_fence`) is enough, since the
-/// processor keeps stores in order and loads in order; on `aarch64` it is `dmb osh` (Linux's
-/// `dma_wmb` and `dma_rmb` are its store and load halves, `dmb oshst` and `dmb oshld`); on
-/// `riscv64` it is `fence iorw, iorw` (Linux orders a store before a register write with
-/// `fence w, o` and two loads with `fence r, r`).
+/// processor keeps stores in order and loads in order; on `aarch64` it is `dmb osh` (the Arm
+/// Architecture Reference Manual's `DMB OSHST` and `DMB OSHLD` are its store and load halves); on
+/// `riscv64` it is `fence iorw, iorw`, every device and memory access in both sets, wider than the
+/// `fence w,w`, `fence r,r` and `fence rw,rw` that OpenBSD's `riscv64` `atomic.h` uses for memory.
 pub trait Tails {
     /// Write the receive tail (`RDT`), as one volatile 32-bit store, now or held back to a later
     /// store of a newer value.

@@ -65,7 +65,7 @@ pub const INTERRUPT_CAUSE_RECEIVE_OVERRUN: u32 = 1 << 6;
 #[doc(alias = "E1000_ICR_RXT0")]
 pub const INTERRUPT_CAUSE_RECEIVE_TIMER: u32 = 1 << 7;
 
-/// `RCTL`: receive enable (Linux's `regs.h`).
+/// `RCTL`: receive enable (`E1000_RCTL_EN`).
 pub(crate) const RECEIVE_CONTROL_ENABLE: u32 = 1 << 1;
 
 /// `RCTL`: accept broadcast, which a Dynamic Host Configuration Protocol (DHCP) offer needs (`E1000_RCTL_BAM`).
@@ -82,7 +82,7 @@ const _: () = assert!(
         == RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
 );
 
-/// **Receive Control** (`E1000_RCTL`, Linux's `regs.h`) as the caller programs it before the data
+/// **Receive Control** (OpenBSD's `E1000_RCTL`, `if_em_hw.h`) as the caller programs it before the data
 /// plane starts: broadcast accepted (DHCP's offer is broadcast), 2048-byte buffers (size field
 /// zero), the CRC stripped. **Not** promiscuous: unicast is filtered to receive-address entry 0,
 /// which a stack half that maps only the queue pages cannot write. Receive stays disabled:
@@ -95,7 +95,7 @@ pub const fn receive_control_register_value() -> u32 {
     RECEIVE_CONTROL_ACCEPT_BROADCAST | RECEIVE_CONTROL_STRIP_CRC
 }
 
-/// `TCTL`: transmit enable (Linux's `regs.h`).
+/// `TCTL`: transmit enable (`E1000_TCTL_EN`).
 pub(crate) const TRANSMIT_CONTROL_ENABLE: u32 = 1 << 1;
 
 /// `TCTL`: pad short frames (`E1000_TCTL_PSP`).
@@ -109,9 +109,9 @@ const _: () = assert!(
         == TRANSMIT_CONTROL_PAD_SHORT_PACKETS | (15 << 4) | (63 << 12)
 );
 
-/// **Transmit Control** (`E1000_TCTL`, Linux's `regs.h`) as the caller programs it before the data
-/// plane starts: short frames padded, collision threshold 15 and distance 63 (Linux's
-/// `E1000_COLLISION_THRESHOLD` and `E1000_COLLISION_DISTANCE`, `defines.h`). Transmit stays
+/// **Transmit Control** (OpenBSD's `E1000_TCTL`, `if_em_hw.h`) as the caller programs it before the
+/// data plane starts: short frames padded, collision threshold 15 and distance 63 (OpenBSD's
+/// `E1000_COLLISION_THRESHOLD` and `E1000_COLLISION_DISTANCE`, `if_em_hw.h`). Transmit stays
 /// disabled: [`crate::DataPlane::start`] sets the enable bit once it has pointed the ring at its
 /// region, and refuses a device whose transmit is already enabled.
 #[doc(alias = "transmit control")]
@@ -126,8 +126,8 @@ pub const fn transmit_control_register_value() -> u32 {
 #[allow(clippy::eq_op, clippy::assertions_on_constants)] // the lint folds the constant comparison; it is the argument
 const _: () = assert!(8 ^ (8 << 10) ^ (6 << 20) == 8 | (8 << 10) | (6 << 20));
 
-/// **Transmit Inter-Packet Gap** (`E1000_TIPG`, Linux's `regs.h`) for copper: `IPGT` 8, `IPGR1` 8,
-/// `IPGR2` 6 (Linux's `DEFAULT_82543_TIPG_*`).
+/// **Transmit Inter-Packet Gap** (OpenBSD's `E1000_TIPG`, `if_em_hw.h`) for copper: `IPGT` 8,
+/// `IPGR1` 8, `IPGR2` 6 (OpenBSD's `DEFAULT_82543_TIPG_*`, `if_em_hw.h`).
 #[doc(alias = "transmit inter-packet gap")]
 #[doc(alias = "tipg")]
 #[doc(alias = "E1000_TIPG")]
@@ -163,8 +163,8 @@ pub fn station_mac_address_from_receive_words(
 }
 
 /// **Is the link up?** One read of Device Status (`STATUS`, [`crate::registers::DEVICE_STATUS_REGISTER`])
-/// and its [`DEVICE_STATUS_LINK_UP`] bit, the check FreeBSD's `e1000_check_for_copper_link_generic`
-/// and Linux's `e1000e_has_link` begin with.
+/// and its [`DEVICE_STATUS_LINK_UP`] bit, the check OpenBSD's `em_update_link_status` (`if_em.c`)
+/// begins with.
 ///
 /// ```
 /// use e1000e_ethernet::{DEVICE_STATUS_LINK_UP, Hardware, is_link_up, platform_controller_hub::sequence};
