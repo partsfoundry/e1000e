@@ -5,6 +5,13 @@ sentence beside it.
 
 ## 0.1.0-pre.6
 
+- The interrupt throttle (`INTERRUPT_THROTTLING_REGISTER_VALUE`) is 488 units of 256 ns, at most
+  8,004 interrupts a second, in place of 195 (at most 20,032). 488 is OpenBSD's `DEFAULT_ITR` and
+  matches FreeBSD's default rate; the crate's sources are BSD drivers and Intel's manuals, and the
+  old value had no source among them. At 1000 Mbit/s one interrupt now covers about 10 full-size
+  frames of the 64 receive descriptors, and the latency it can add is at most 124.9 µs. The
+  register facts, device ids and control words cite OpenBSD's `if_em_hw.h` and `pcidevs`; every
+  value was checked against them and none changed.
 - Breaking: the crate takes the name `e1000e_ethernet` in place of `e1000e`, before its first
   publication. The package, the library and every path change (`use e1000e_ethernet::...`), and the
   repository becomes partsfoundry/e1000e_ethernet. The pre-release tags already cut keep their names.

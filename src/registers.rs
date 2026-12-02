@@ -1,5 +1,5 @@
 //! Each offset is bytes from the start of BAR0, as OpenBSD's `sys/dev/pci/if_em_hw.h` defines it
-//! (FreeBSD's `e1000_regs.h` and Linux's `regs.h` carry the same `E1000_*` macros).
+//! (FreeBSD's `e1000_regs.h` carries the same `E1000_*` macros).
 
 /// **Device Control** (OpenBSD's `E1000_CTRL`, `sys/dev/pci/if_em_hw.h`).
 #[doc(alias = "device control")]
