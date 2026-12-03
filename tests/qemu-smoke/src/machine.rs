@@ -116,11 +116,11 @@ pub fn find_pci_function(wanted: impl Fn(u16, u16) -> bool) -> Option<(PciFuncti
     for device in 0..32 {
         for function in 0..8 {
             let candidate = PciFunction { device, function };
-            let identifiers = candidate.read_u32(0);
-            let vendor = identifiers as u16;
-            let device_identifier = (identifiers >> 16) as u16;
-            if vendor != 0xffff && wanted(vendor, device_identifier) {
-                return Some((candidate, device_identifier));
+            let ids = candidate.read_u32(0);
+            let vendor = ids as u16;
+            let device_id = (ids >> 16) as u16;
+            if vendor != 0xffff && wanted(vendor, device_id) {
+                return Some((candidate, device_id));
             }
         }
     }

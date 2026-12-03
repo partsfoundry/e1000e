@@ -637,7 +637,7 @@ pub(super) fn is_accessible(
         last = physical_layer_device::read(
             hardware,
             flag,
-            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER,
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER,
         );
         let Ok(high) = last else { continue };
         if high == 0xffff {
@@ -646,7 +646,7 @@ pub(super) fn is_accessible(
         last = physical_layer_device::read(
             hardware,
             flag,
-            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_2_REGISTER,
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_ID_WORD_2_REGISTER,
         );
         let Ok(low) = last else { continue };
         if low == 0xffff {
@@ -1151,7 +1151,7 @@ const _: () = assert!(
 ///     region: &mut impl DirectMemoryAccessRegion,
 /// ) -> Result<u32, Error> {
 ///     // At attach: reach the PHY, and learn which one it is.
-///     let identifier = sequence::initialize_physical_layer_device_workarounds(hardware)?;
+///     let id = sequence::initialize_physical_layer_device_workarounds(hardware)?;
 ///     // Before any reset: empty the rings if the device asks, or the reset may hang it.
 ///     let _ = flush::empty_descriptor_rings(hardware, rings, region);
 ///     sequence::global_reset(hardware, 1000)?;
@@ -1161,7 +1161,7 @@ const _: () = assert!(
 ///     // Here: the receive and transmit controls, still disabled. Then `DataPlane::new` and
 ///     // `start`, which programs the rings and enables both; `is_link_up` waits after this.
 ///     sequence::transmit_errata(hardware);
-///     Ok(identifier)
+///     Ok(id)
 /// }
 /// ```
 pub fn initialize_hardware(

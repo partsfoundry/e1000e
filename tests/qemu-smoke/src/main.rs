@@ -204,13 +204,13 @@ fn wait_for(registers: &Registers, offset: u32, done: impl Fn(u32) -> bool, what
 #[unsafe(no_mangle)]
 extern "C" fn smoke_main() -> ! {
     say!("e1000e QEMU smoke test\n");
-    let (function, device_identifier) = machine::find_pci_function(e1000e_ethernet::is_supported_device)
+    let (function, device_id) = machine::find_pci_function(e1000e_ethernet::is_supported_device)
         .unwrap_or_else(|| {
             fail("no supported controller on PCI bus 0");
         });
-    let model = e1000e_ethernet::model_name(device_identifier).unwrap_or("?");
+    let model = e1000e_ethernet::model_name(device_id).unwrap_or("?");
     say!(
-        "found 8086:{device_identifier:04x} {model} at 00:{:02x}.{}\n",
+        "found 8086:{device_id:04x} {model} at 00:{:02x}.{}\n",
         function.device,
         function.function
     );

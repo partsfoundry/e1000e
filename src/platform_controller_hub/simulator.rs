@@ -150,11 +150,11 @@ impl SimulatedHardware {
         );
         s.mac.insert(registers::STRAP_REGISTER, STRAP_VALUE);
         s.physical_layer_device_registers.insert(
-            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER,
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER,
             (PHYSICAL_LAYER_DEVICE_ID >> 16) as u16,
         );
         s.physical_layer_device_registers.insert(
-            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_2_REGISTER,
+            physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_ID_WORD_2_REGISTER,
             PHYSICAL_LAYER_DEVICE_ID as u16 | 0x3,
         );
         // Bank 0 carries the valid signature (word 0x13, high byte 0b10xx_xxxx).
@@ -491,7 +491,7 @@ mod tests {
         );
         assert_eq!(
             plan_paged_access(
-                physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER
+                physical_layer_device::registers::PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER
             ),
             Ok(physical_layer_device::PagedAccessPlan {
                 select: None,
@@ -671,12 +671,12 @@ mod tests {
     fn the_physical_layer_device_id_is_both_words_without_the_revision() {
         let mut s = SimulatedHardware::new(PhysicalLayerDeviceStartState::Healthy, true);
         assert_eq!(
-            physical_layer_device::read_identifier_at_device_number(&mut s, 2),
+            physical_layer_device::read_id_at_device_number(&mut s, 2),
             Ok(PHYSICAL_LAYER_DEVICE_ID)
         );
         let mut dead = SimulatedHardware::new(PhysicalLayerDeviceStartState::Dead, true);
         assert_eq!(
-            physical_layer_device::read_identifier_at_device_number(&mut dead, 2),
+            physical_layer_device::read_id_at_device_number(&mut dead, 2),
             Err(PhysicalLayerDeviceError::ManagementDataInterface)
         );
     }
