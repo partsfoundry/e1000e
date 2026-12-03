@@ -3,10 +3,15 @@
 Dates are UTC. One line per release, what changed and why, so a reader of the diff has the
 sentence beside it.
 
-## Unreleased
+## 0.1.0-pre.7
 
 - The weekly fuzz run is not opted in: the crate ships an `unsafe trait`, and crash inputs are public.
   The run was red instead of fuzzing. `README.md` says how to run the fuzz by hand.
+- Breaking: names ruled 2026-12-03. The word is `id` everywhere in a name, also inside an expanded
+  acronym: `physical_layer_device::read_identifier_at_device_number` is
+  `read_id_at_device_number`, and `PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER` and
+  `..._WORD_2_REGISTER` are `PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER` and `..._ID_WORD_2_REGISTER`.
+  The specification spellings stay as doc aliases.
 
 ## 0.1.0-pre.6
 

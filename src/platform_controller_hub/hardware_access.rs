@@ -5,7 +5,7 @@ use super::*;
 
 /// **What the I219 sequences need from whoever holds BAR0.** A kernel implements it over its
 /// mapping of the registers; the host tests implement it over a simulated device. The 82574L
-/// path needs it too, for [`physical_layer_device::read_identifier_at_device_number`].
+/// path needs it too, for [`physical_layer_device::read_id_at_device_number`].
 ///
 /// Every register access here has a side effect the compiler cannot see: a read can clear bits or
 /// end a cycle, and a write starts one. So each method is one volatile access of exactly its width

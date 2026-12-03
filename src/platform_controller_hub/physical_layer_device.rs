@@ -1,7 +1,7 @@
 //! **Reaching the PHY: management data io (MDIO) through `MDIC`, under the software/firmware semaphore.**
 //!
 //! [`read_management_data_io`] and [`write_management_data_io`] are the MDIO primitive the 82574L shares. Of the rest, only
-//! [`read_identifier_at_device_number`] applies to an 82574L, which has no pages and no semaphore. [`read()`] and [`write()`]
+//! [`read_id_at_device_number`] applies to an 82574L, which has no pages and no semaphore. [`read()`] and [`write()`]
 //! are the paged access every PCH PHY register above page 0 needs, and each takes a [`SoftwareFlag`],
 //! which only [`SoftwareFlag::acquire`] makes. That type stands where FreeBSD writes "Assumes
 //! semaphore already acquired" comments. The FreeBSD sources are `e1000_phy.c` (the `MDIC` and
@@ -178,12 +178,12 @@ pub mod registers {
     /// **PHY Identifier, Word 1** (`PHY_ID1`, FreeBSD's `e1000_defines.h`). The high word.
     #[doc(alias = "physical layer device identifier, word 1")]
     #[doc(alias = "PHY_ID1")]
-    pub(crate) const PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER: u32 = 0x02;
+    pub(crate) const PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER: u32 = 0x02;
     /// **PHY Identifier, Word 2** (`PHY_ID2`, FreeBSD's `e1000_defines.h`). The low word and the
     /// revision.
     #[doc(alias = "physical layer device identifier, word 2")]
     #[doc(alias = "PHY_ID2")]
-    pub(crate) const PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_2_REGISTER: u32 = 0x03;
+    pub(crate) const PHYSICAL_LAYER_DEVICE_ID_WORD_2_REGISTER: u32 = 0x03;
     /// **Autonegotiation Advertisement** (`PHY_AUTONEG_ADV`, FreeBSD's `e1000_defines.h`).
     #[doc(alias = "autonegotiation advertisement")]
     #[doc(alias = "PHY_AUTONEG_ADV")]
@@ -594,19 +594,19 @@ const _: () = assert!(((u16::MAX as u32) << 16) & (u16::MAX as u32) == 0);
 /// - [`Error::NotReady`] when `MDIC` never reports the transaction done.
 /// - [`Error::ManagementDataInterface`] when `MDIC` reports that the transaction failed.
 /// - [`Error::WrongRegister`] when `MDIC` completed for a register other than the identifier word asked for.
-pub fn read_identifier_at_device_number(
+pub fn read_id_at_device_number(
     hardware: &mut impl Hardware,
     physical_layer_device_number: u32,
 ) -> Result<u32, Error> {
     let high = read_management_data_io(
         hardware,
         physical_layer_device_number,
-        registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_1_REGISTER,
+        registers::PHYSICAL_LAYER_DEVICE_ID_WORD_1_REGISTER,
     )?;
     let low = read_management_data_io(
         hardware,
         physical_layer_device_number,
-        registers::PHYSICAL_LAYER_DEVICE_IDENTIFIER_WORD_2_REGISTER,
+        registers::PHYSICAL_LAYER_DEVICE_ID_WORD_2_REGISTER,
     )?;
     Ok((u32::from(high) << 16 | u32::from(low)) & PHYSICAL_LAYER_DEVICE_REVISION_MASK)
 }
